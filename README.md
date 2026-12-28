@@ -90,8 +90,17 @@ On success, the command exits with code 0 and lists seats in the JSON field `res
 
 Run from the repository root. Some tests depend on the OS or your privileges. Use a short temporary path on a filesystem that permits execution. On Linux, keep it outside the source tree.
 
+Linux:
+
 ```sh
 TMPDIR=/tmp python3 -B -m unittest discover -t . -s . -p 'test_*.py'
+```
+
+On macOS, `/tmp` is a symlink to a shared directory, so use a short path in your home directory:
+
+```sh
+mkdir -p ~/.portico-test
+TMPDIR="$HOME/.portico-test" python3 -B -m unittest discover -t . -s . -p 'test_*.py'
 ```
 
 ## Feedback and contributions

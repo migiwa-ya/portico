@@ -94,8 +94,17 @@ printf '%s\n' '{"operation":"portico.list","model":"portico","input":{}}' \
 
 リポジトリの直下で実行します。OS や権限によって結果が変わるテストもあります。一時ディレクトリはパスが短く、ファイルを実行できる場所を選んでください。Linux では、一時ディレクトリをソースツリーの外に指定してください。
 
+Linux：
+
 ```sh
 TMPDIR=/tmp python3 -B -m unittest discover -t . -s . -p 'test_*.py'
+```
+
+macOS の `/tmp` は共用ディレクトリへのシンボリックリンクなので、ホームディレクトリ直下の短いパスを使います。
+
+```sh
+mkdir -p ~/.portico-test
+TMPDIR="$HOME/.portico-test" python3 -B -m unittest discover -t . -s . -p 'test_*.py'
 ```
 
 ## 不具合の報告や提案
