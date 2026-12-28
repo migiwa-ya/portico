@@ -39,8 +39,8 @@ Run the [tests](../README.md#tests) from the repository root with your site file
 ```sh
 tmp=/tmp
 if [ "$(uname)" = Darwin ]; then
-    mkdir -p .tmp
-    tmp="$PWD/.tmp"
+    tmp="$HOME/.portico-test"
+    mkdir -p "$tmp"
 fi
 TMPDIR="$tmp" python3 -B -m unittest discover -t . -s . -p 'test_*.py'
 ```

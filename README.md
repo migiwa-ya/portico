@@ -96,11 +96,11 @@ Linux:
 TMPDIR=/tmp python3 -B -m unittest discover -t . -s . -p 'test_*.py'
 ```
 
-On macOS, `/tmp` is a symlink to a shared directory, so use a directory in the repository:
+On macOS, `/tmp` is a symlink to a shared directory, so use a short path in your home directory:
 
 ```sh
-mkdir -p .tmp
-TMPDIR="$PWD/.tmp" python3 -B -m unittest discover -t . -s . -p 'test_*.py'
+mkdir -p ~/.portico-test
+TMPDIR="$HOME/.portico-test" python3 -B -m unittest discover -t . -s . -p 'test_*.py'
 ```
 
 ## Feedback and contributions
