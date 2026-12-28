@@ -27,10 +27,10 @@ def items(value, limit):
     return value
 
 
-def object_list(value, limit, *keys):
+def object_list(value, limit, *keys, optional=()):
     seen = set()
     for item in items(value, limit):
-        fields(item, ("sha", *keys))
+        fields(item, ("sha", *keys), optional)
         match(item["sha"], SHA)
         sha = item["sha"].lower()
         if sha in seen:
@@ -80,7 +80,8 @@ def validate_push(value, limits):
             names.add(path)
         tree_shas.remove(tree["sha"].lower())
     commit_shas = {commit["sha"].lower() for commit in object_list(
-        value["commits"], limits["commits"], "tree", "parents", "author", "committer", "message")}
+        value["commits"], limits["commits"], "tree", "parents", "author", "committer", "message",
+        optional=("signature",))}
     if not commit_shas or value["commits"][-1]["sha"].lower() != value["tip"].lower():
         raise ValueError("invalid commit tip")
     for commit in value["commits"]:
@@ -100,6 +101,8 @@ def validate_push(value, limits):
             parts = DATE.fullmatch(person["date"])
             datetime.fromisoformat(parts["clock"] + parts["offset"].replace("Z", "+00:00"))
         text(commit["message"], 65536)
+        if "signature" in commit:
+            text(commit["signature"], 16384, nonempty=True)
     if len(set(external_parents(value))) > limits["parents"]:
         raise ValueError("too many external parents")
 

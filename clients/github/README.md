@@ -83,7 +83,7 @@ You can repeat `--base`. Supply a local ref name or SHA whose history you know e
 
 If a starting commit is missing locally, pgh tells you to fetch first. It stops if the target remote tip is not an ancestor of the local branch and reports zero items if the tips match. Creating a branch or changing its tip requires at least one commit outside the starting history.
 
-Signed commits, commits with encoding headers, commits containing submodules and shallow histories stop the push. Paths and commit text must use UTF-8. The lane also checks the seat’s allowed prefixes, default branch restrictions and limits on objects and input size. Deletion requests include the tip SHA read earlier. If an update or deletion returns `outcome_unknown`, read the state again with `ref get`.
+Signed commits, including merges made on GitHub, are sent with their signatures unchanged. Commits with SHA-256 signatures (`gpgsig-sha256`), encoding headers or other extra headers, commits containing submodules and shallow histories stop the push. Paths and commit text must use UTF-8. The lane also checks the seat’s allowed prefixes, default branch restrictions and limits on objects and input size. Deletion requests include the tip SHA read earlier. If an update or deletion returns `outcome_unknown`, read the state again with `ref get`.
 
 [Operation inputs, outputs and seat scope](../../presets/github/README.md)
 

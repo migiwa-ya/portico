@@ -191,7 +191,7 @@
         },
         "commits": {
           "type": "array",
-          "description": "Topologically ordered commit objects with sha, tree, parents, author, committer and message. See push_limits."
+          "description": "Topologically ordered commit objects with sha, tree, parents, author, committer and message. An optional signature holds the exact gpgsig header value. See push_limits."
         },
         "trees": {
           "type": "array",
