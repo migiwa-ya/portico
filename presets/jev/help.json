@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "operations": {
+    "jev.ask": {
+      "summary": "Evaluate named questions about a text state with Jev System One.",
+      "input": {
+        "state": {
+          "required": true,
+          "type": "string",
+          "description": "Nonempty state description."
+        },
+        "questions": {
+          "required": true,
+          "type": "object",
+          "description": "Named questions. noul takes instructions, choice takes a map of named criteria and optional instructions, and score takes instructions and a list of 2–10 criteria. See allowed for question and choice caps.",
+          "min_items": 1
+        }
+      },
+      "result": {
+        "answers": "Answer by question name. noul returns a probability, choice returns a selected key with probabilities and confidence, and score returns a score and confidence with probabilities when supplied by the provider."
+      },
+      "examples": [
+        {
+          "state": "The light is on.",
+          "questions": {
+            "is_lit": {
+              "type": "noul",
+              "instructions": "Is the light on?"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

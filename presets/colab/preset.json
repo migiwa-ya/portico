@@ -1,0 +1,96 @@
+{
+  "name": "colab",
+  "plugins": [
+    "presets.colab.codec",
+    "lanes.plugins"
+  ],
+  "lanes": [
+    {
+      "order": 6,
+      "id": "colab-gpu",
+      "definition": "presets/colab/definition.json",
+      "driver": "colab",
+      "operation_namespace": "colab",
+      "shape": "op",
+      "operations": [
+        "colab.worker-create",
+        "colab.worker-status",
+        "colab.worker-delete",
+        "colab.worker-reconcile",
+        "colab.worker-keepalive",
+        "colab.exec",
+        "colab.job.start",
+        "colab.job.status",
+        "colab.upload",
+        "colab.download",
+        "colab.worker-exec",
+        "colab.worker-job.start",
+        "colab.worker-job.status",
+        "colab.worker-upload",
+        "colab.worker-download"
+      ],
+      "binding": "colab.api",
+      "connector": "custom.google-colab",
+      "revision": 1,
+      "sessions": {
+        "create": "colab.worker-create",
+        "status": "colab.worker-status",
+        "delete": "colab.worker-delete",
+        "reconcile": "colab.worker-reconcile",
+        "keepalive": "colab.worker-keepalive",
+        "uses": {
+          "colab.exec": "colab.worker-exec",
+          "colab.job.start": "colab.worker-job.start",
+          "colab.job.status": "colab.worker-job.status",
+          "colab.upload": "colab.worker-upload",
+          "colab.download": "colab.worker-download"
+        }
+      }
+    }
+  ],
+  "hooks": [
+    {
+      "name": "session-origin",
+      "lane": "colab-gpu",
+      "deploy": "presets.colab.deploy",
+      "relay": "presets.colab.relay",
+      "runtime": "presets.colab.runtime",
+      "files": [
+        "presets/colab/colab_origin.py",
+        "presets/colab/colab_policy.py",
+        "presets/colab/relay.py"
+      ],
+      "request": {
+        "issued_at": true
+      },
+      "bridge_capacity": 2,
+      "reserved_ports": [
+        443
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "order": 0,
+      "name": "colab_egress",
+      "platform": "linux",
+      "module": "presets.colab.deploy"
+    }
+  ],
+  "files": [
+    "presets/colab/__init__.py",
+    "presets/colab/codec.py",
+    "presets/colab/colab_origin.py",
+    "presets/colab/files.py",
+    "presets/colab/jobs.py",
+    "presets/colab/lifecycle.py",
+    "presets/colab/mcp.py",
+    "presets/colab/colab_policy.py"
+  ],
+  "platform_files": {
+    "linux": [
+      "runtime/linux/egress_proxy.py",
+      "runtime/linux/egress_proxy_entry.py"
+    ]
+  }
+}

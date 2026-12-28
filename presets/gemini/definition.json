@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "id": "gemini-api",
+  "shape": "chat",
+  "operation": "chat.generate",
+  "driver": "gemini",
+  "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/{upstream_model}:generateContent",
+  "credential": {
+    "binding": "gemini.generate",
+    "kind": "api-key-header",
+    "header": "x-goog-api-key"
+  },
+  "seats": [
+    {
+      "id": "gemini-3.8-flash",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "gemini-3.8-flash",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 65536
+      },
+      "capabilities": {
+        "images": [
+          "image/png",
+          "image/jpeg"
+        ],
+        "tools": false,
+        "upstream_stream": false,
+        "video": [
+          "video/mp4"
+        ],
+        "audio": [
+          "audio/wav",
+          "audio/mpeg"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "gemini-pro-latest",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "gemini-pro-latest",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 65536
+      },
+      "capabilities": {
+        "images": [
+          "image/png",
+          "image/jpeg"
+        ],
+        "tools": false,
+        "upstream_stream": false,
+        "video": [
+          "video/mp4"
+        ],
+        "audio": [
+          "audio/wav",
+          "audio/mpeg"
+        ]
+      },
+      "evidence": []
+    }
+  ]
+}

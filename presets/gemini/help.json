@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "operations": {
+    "chat.generate": {
+      "summary": "Generate a chat completion using HTTP POST /v1/chat/completions.",
+      "input": {
+        "model": {
+          "required": true,
+          "type": "string",
+          "description": "Portico chat seat ID."
+        },
+        "messages": {
+          "required": true,
+          "type": "array",
+          "description": "Nonempty conversation history with role and content. User parts can include PNG/JPEG images, MP4 video in file.file_data as a Base64 data URL, and WAV/MP3 audio in input_audio.data as Base64 with format wav or mp3. Each video or audio part allows up to 16777216 decoded bytes. The media examples contain signature bytes only. Replace them with the encoded contents of your own files.",
+          "min_items": 1
+        },
+        "stream": {
+          "required": false,
+          "type": "boolean",
+          "description": "Stream server-sent events."
+        },
+        "stream_options": {
+          "required": false,
+          "type": "object",
+          "description": "With streaming, set include_usage to a boolean."
+        },
+        "max_tokens": {
+          "required": false,
+          "type": "integer",
+          "description": "Generation token limit, bounded by seat policy.",
+          "minimum": 1
+        },
+        "max_completion_tokens": {
+          "required": false,
+          "type": "integer",
+          "description": "Alias for max_tokens. If supplied together they must match.",
+          "minimum": 1
+        },
+        "reasoning_effort": {
+          "required": false,
+          "type": "string",
+          "description": "Reasoning effort where supported by the seat."
+        },
+        "session": {
+          "required": false,
+          "type": "string",
+          "description": "Session name using letters, digits, underscore, dot or hyphen.",
+          "max_length": 128
+        },
+        "tools": {
+          "required": false,
+          "type": "array",
+          "description": "Function tool definitions for a tool-capable seat.",
+          "max_items": 32
+        },
+        "tool_choice": {
+          "required": false,
+          "type": "string or object",
+          "description": "Tool selection policy when using tools."
+        },
+        "store": {
+          "required": false,
+          "type": "boolean",
+          "description": "Only false is accepted."
+        }
+      },
+      "result": {
+        "choices": "Assistant messages or streamed deltas with finish reasons.",
+        "usage": "Token counts when available, including input breakdown in prompt_tokens_details.modality_tokens."
+      },
+      "examples": [
+        {
+          "model": "SEAT",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Say hello."
+            }
+          ]
+        },
+        {
+          "model": "SEAT",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Describe the timing of what you see and hear."
+                },
+                {
+                  "type": "file",
+                  "file": {
+                    "filename": "clip.mp4",
+                    "file_data": "data:video/mp4;base64,AAAAGGZ0eXBtcDQy"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "model": "SEAT",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Describe the speech and background sounds."
+                },
+                {
+                  "type": "input_audio",
+                  "input_audio": {
+                    "format": "wav",
+                    "data": "UklGRgAAAABXQVZF"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [
+        "rate_limited",
+        "protocol_unsupported",
+        "empty_body_length"
+      ]
+    }
+  }
+}

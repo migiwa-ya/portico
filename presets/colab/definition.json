@@ -1,0 +1,94 @@
+{
+  "id": "colab-gpu",
+  "driver": "colab",
+  "shape": "op",
+  "operations": [
+    "colab.worker-create",
+    "colab.worker-status",
+    "colab.worker-delete",
+    "colab.worker-reconcile",
+    "colab.worker-keepalive",
+    "colab.exec",
+    "colab.job.start",
+    "colab.job.status",
+    "colab.upload",
+    "colab.download",
+    "colab.worker-exec",
+    "colab.worker-job.start",
+    "colab.worker-job.status",
+    "colab.worker-upload",
+    "colab.worker-download"
+  ],
+  "sessions": {
+    "create": "colab.worker-create",
+    "status": "colab.worker-status",
+    "delete": "colab.worker-delete",
+    "reconcile": "colab.worker-reconcile",
+    "keepalive": "colab.worker-keepalive",
+    "uses": {
+      "colab.exec": "colab.worker-exec",
+      "colab.job.start": "colab.worker-job.start",
+      "colab.job.status": "colab.worker-job.status",
+      "colab.upload": "colab.worker-upload",
+      "colab.download": "colab.worker-download"
+    }
+  },
+  "schema_version": 1,
+  "endpoint": "https://colaboratory.googleapis.com/mcp",
+  "credential": {
+    "binding": "colab.api",
+    "kind": "oauth-refresh",
+    "token_endpoint": "https://oauth2.googleapis.com/token",
+    "scope": "https://www.googleapis.com/auth/colaboratory",
+    "auth": "bearer",
+    "additional_header": "x-goog-user-project"
+  },
+  "dynamic_origin": {
+    "scheme": "https",
+    "labels": 2,
+    "suffix": "prod.r.colab.dev",
+    "port": 443,
+    "path_prefixes": [
+      "/api/contents/",
+      "/files/"
+    ],
+    "methods": [
+      "GET",
+      "PUT"
+    ],
+    "headers": [
+      "x-colab-runtime-proxy-token"
+    ],
+    "request_headers": {
+      "content-type": "json",
+      "accept-encoding": "identity",
+      "range": "byte-range"
+    }
+  },
+  "seats": [
+    {
+      "id": "colab-cpu",
+      "upstream_model": "VARIANT_CPU.NONE.SHAPE_STANDARD",
+      "state": "pending-verification",
+      "selection": "explicit-only"
+    },
+    {
+      "id": "colab-t4",
+      "upstream_model": "VARIANT_GPU.T4.SHAPE_STANDARD",
+      "state": "pending-verification",
+      "selection": "explicit-only"
+    },
+    {
+      "id": "colab-l4",
+      "upstream_model": "VARIANT_GPU.L4.SHAPE_STANDARD",
+      "state": "pending-verification",
+      "selection": "explicit-only"
+    },
+    {
+      "id": "colab-a100",
+      "upstream_model": "VARIANT_GPU.A100.SHAPE_STANDARD",
+      "state": "pending-verification",
+      "selection": "explicit-only"
+    }
+  ]
+}

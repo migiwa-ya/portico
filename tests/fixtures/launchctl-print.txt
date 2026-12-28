@@ -1,0 +1,73 @@
+system/local.portico.service.acceptance.service = {
+	active count = 1
+	path = /Library/LaunchDaemons/local.portico.service.acceptance.service.0123456789abcdef0123456789abcdef.plist
+	type = LaunchDaemon
+	state = running
+
+	program = /Library/PorticoService-acceptance/service
+	arguments = {
+		/Library/PorticoService-acceptance/service
+	}
+
+	working directory = /Library/PorticoService-acceptance
+
+	stderr path = /Library/PorticoService-acceptance/logs/service.stderr
+	default environment = {
+		PATH => /usr/bin:/bin:/usr/sbin:/sbin
+	}
+
+	environment = {
+		OSLogRateLimit => 64
+		PORTICO_SAMPLE_JOB => 0123456789abcdef0123456789abcdef.service
+		XPC_SERVICE_NAME => local.portico.service.acceptance.service
+	}
+
+	domain = system
+	username = _porticoservice_acceptance
+	group = _porticoservice_acceptance
+
+	umask = 77
+	minimum runtime = 3
+	exit timeout = 5
+	runs = 1
+	pid = 17495
+	immediate reason = speculative
+	forks = 3
+	execs = 3
+	initialized = 1
+	trampolined = 1
+	started suspended = 0
+	proxy started suspended = 0
+	checked allocations = 0 (queried = 1)
+	checked allocations reason = no host
+	checked allocations flags = 0x0
+	last exit code = (never exited)
+
+	resource coalition = {
+		ID = 62452
+		type = resource
+		state = active
+		active count = 1
+		name = local.portico.service.acceptance.service
+	}
+
+	jetsam coalition = {
+		ID = 62453
+		type = jetsam
+		state = active
+		active count = 1
+		name = local.portico.service.acceptance.service
+	}
+
+	spawn type = daemon (3)
+	jetsam priority = 40
+	jetsam memory limit (active) = (unlimited)
+	jetsam memory limit (inactive) = (unlimited)
+	jetsamproperties category = daemon
+	jetsam thread limit = 32
+	cpumon = default
+	job state = running
+	sanitizer flags = 0x0
+
+	properties = keepalive | runatload | inferred program
+}

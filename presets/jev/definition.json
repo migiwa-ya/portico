@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "jev-api",
+  "shape": "op",
+  "operations": ["jev.ask"],
+  "driver": "jev",
+  "endpoint": "https://api.typesafe.ai/v1/systemone",
+  "credential": {"binding": "jev.ask", "kind": "bearer"},
+  "limits": {"input_bytes": 262144, "questions": 32, "choices": 255},
+  "seats": [
+    {
+      "id": "jev-1.14.0",
+      "upstream_model": "jev-1.14.0",
+      "state": "pending-verification",
+      "selection": "explicit-only"
+    }
+  ]
+}

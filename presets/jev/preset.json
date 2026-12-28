@@ -1,0 +1,26 @@
+{
+  "name": "jev",
+  "plugins": [
+    "presets.jev.codec"
+  ],
+  "lanes": [
+    {
+      "order": 4,
+      "id": "jev-api",
+      "definition": "presets/jev/definition.json",
+      "driver": "jev",
+      "operation_namespace": "jev",
+      "shape": "op",
+      "binding": "jev.ask",
+      "connector": "custom.typesafe",
+      "revision": 1,
+      "operations": [
+        "jev.ask"
+      ]
+    }
+  ],
+  "files": [
+    "presets/jev/__init__.py",
+    "presets/jev/codec.py"
+  ]
+}

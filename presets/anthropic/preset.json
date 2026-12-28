@@ -1,0 +1,24 @@
+{
+  "name": "anthropic",
+  "plugins": [
+    "presets.anthropic.adapter"
+  ],
+  "lanes": [
+    {
+      "order": 2,
+      "id": "anthropic-api",
+      "definition": "presets/anthropic/definition.json",
+      "driver": "claude",
+      "shape": "chat",
+      "operation": "chat.generate",
+      "binding": "claude.generate",
+      "connector": "custom.anthropic-api",
+      "revision": 1
+    }
+  ],
+  "files": [
+    "presets/anthropic/__init__.py",
+    "presets/anthropic/adapter.py",
+    "presets/anthropic/planning.py"
+  ]
+}

@@ -1,0 +1,1217 @@
+{
+  "schema_version": 1,
+  "operations": {
+    "github.repo.get": {
+      "summary": "Read repository metadata.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        }
+      },
+      "result": {
+        "repository": "Repository name, default branch, visibility and URL."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.ref.get": {
+      "summary": "Read the tip of a branch.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "branch": {
+          "type": "string",
+          "description": "Branch name without refs/heads/.",
+          "max_length": 255
+        }
+      },
+      "result": {
+        "ref": "Ref name and object SHA."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "branch": "work/demo"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.branch.delete": {
+      "summary": "Delete a scoped non-default branch at an expected SHA.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "branch": {
+          "type": "string",
+          "description": "Branch name without refs/heads/.",
+          "max_length": 255
+        },
+        "sha": {
+          "type": "string",
+          "description": "Expected 40-digit hexadecimal commit SHA.",
+          "min_length": 40,
+          "max_length": 40
+        }
+      },
+      "result": {
+        "branch": "Branch name.",
+        "sha": "Deleted tip.",
+        "deleted": "Deletion confirmed."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "branch": "work/demo",
+          "sha": "1111111111111111111111111111111111111111"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.tag.create": {
+      "summary": "Create a lightweight release tag at the default branch tip when allow_release_tag is enabled.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "branch": {
+          "type": "string",
+          "description": "Expected default branch name from github.repo.get.",
+          "max_length": 255
+        },
+        "sha": {
+          "type": "string",
+          "description": "Expected 40-digit hexadecimal SHA of the default branch tip.",
+          "min_length": 40,
+          "max_length": 40
+        },
+        "tag": {
+          "type": "string",
+          "description": "vX.Y.Z with 1–9 decimal digits per component and no leading zeros.",
+          "min_length": 6,
+          "max_length": 30
+        }
+      },
+      "result": {
+        "tag": "Release tag name.",
+        "sha": "Tagged commit SHA.",
+        "created": "Creation confirmed."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "sha": "1111111111111111111111111111111111111111",
+          "branch": "main",
+          "tag": "v1.2.3"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited",
+        "outcome_unknown"
+      ]
+    },
+    "github.push": {
+      "summary": "Push Git objects and update a scoped branch.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "branch": {
+          "type": "string",
+          "description": "Branch name without refs/heads/.",
+          "max_length": 255
+        },
+        "expected": {
+          "type": "string or null",
+          "description": "Current branch tip SHA, or null to create a branch."
+        },
+        "tip": {
+          "type": "string",
+          "description": "SHA of the last supplied commit.",
+          "min_length": 40,
+          "max_length": 40
+        },
+        "commits": {
+          "type": "array",
+          "description": "Topologically ordered commit objects with sha, tree, parents, author, committer and message. See push_limits."
+        },
+        "trees": {
+          "type": "array",
+          "description": "Tree objects with sha and entries containing path, mode, type and sha. See push_limits."
+        },
+        "blobs": {
+          "type": "array",
+          "description": "Blob objects with sha and Base64 content. See push_limits."
+        }
+      },
+      "result": {
+        "branch": "Updated branch.",
+        "sha": "New tip.",
+        "created": "Whether the branch was created.",
+        "commits": "Commit count.",
+        "blobs": "Blob count."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "branch": "work/topic",
+          "expected": null,
+          "tip": "78a2808b66ba718c7657a680af04f5bedeff3633",
+          "commits": [
+            {
+              "tree": "04df07b08ca746b3167d0f1d1514e2f39a52c16c",
+              "parents": [],
+              "author": {
+                "name": "Alice",
+                "email": "alice@example.test",
+                "date": "2026-12-07T09:31:42+09:30"
+              },
+              "committer": {
+                "name": "Alice",
+                "email": "alice@example.test",
+                "date": "2026-12-06T17:52:10-05:45"
+              },
+              "message": "Add hello\n",
+              "sha": "78a2808b66ba718c7657a680af04f5bedeff3633"
+            }
+          ],
+          "trees": [
+            {
+              "sha": "04df07b08ca746b3167d0f1d1514e2f39a52c16c",
+              "entries": [
+                {
+                  "path": "hello.txt",
+                  "mode": "100644",
+                  "type": "blob",
+                  "sha": "b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0"
+                }
+              ]
+            }
+          ],
+          "blobs": [
+            {
+              "sha": "b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0",
+              "content": "aGVsbG8="
+            }
+          ]
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.issue.list": {
+      "summary": "List repository issues.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "state": {
+          "type": "string",
+          "description": "open or closed. List operations also accept all."
+        },
+        "labels": {
+          "type": "array",
+          "description": "Label names, at most 50 UTF-8 bytes each.",
+          "max_items": 20
+        },
+        "page": {
+          "type": "integer",
+          "description": "Page number.",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "per_page": {
+          "type": "integer",
+          "description": "Maximum entries per page.",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "result": {
+        "issues": "Issue summaries.",
+        "truncated": "Whether some list entries were omitted."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "state": "open",
+          "labels": [
+            "documentation"
+          ],
+          "page": 1,
+          "per_page": 5
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.issue.get": {
+      "summary": "Read an issue and its comments.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "number": {
+          "type": "integer",
+          "description": "Issue or pull request number.",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "result": {
+        "issue": "Issue details.",
+        "comments": "Recent comments.",
+        "truncated": "Whether some list entries were omitted."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "number": 1
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.issue.comments": {
+      "summary": "List comments on an issue.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "number": {
+          "type": "integer",
+          "description": "Issue or pull request number.",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "page": {
+          "type": "integer",
+          "description": "Page number.",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "per_page": {
+          "type": "integer",
+          "description": "Maximum entries per page.",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "result": {
+        "comments": "Comment page.",
+        "truncated": "Whether some list entries were omitted."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "number": 1,
+          "page": 1,
+          "per_page": 5
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.issue.create": {
+      "summary": "Create an issue.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "title": {
+          "type": "string",
+          "description": "Nonempty title.",
+          "max_bytes": 256
+        },
+        "body": {
+          "type": "string",
+          "description": "Markdown body.",
+          "max_bytes": 16384
+        },
+        "labels": {
+          "type": "array",
+          "description": "Label names, at most 50 UTF-8 bytes each.",
+          "max_items": 20
+        }
+      },
+      "result": {
+        "issue": "Created issue."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "title": "Example title",
+          "body": "Example description",
+          "labels": [
+            "documentation"
+          ]
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.issue.update": {
+      "summary": "Update an issue. Supply at least one update field.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "number": {
+          "type": "integer",
+          "description": "Issue or pull request number.",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "title": {
+          "type": "string",
+          "description": "Nonempty title.",
+          "max_bytes": 256
+        },
+        "body": {
+          "type": "string",
+          "description": "Markdown body.",
+          "max_bytes": 16384
+        },
+        "state": {
+          "type": "string",
+          "description": "open or closed. List operations also accept all."
+        },
+        "state_reason": {
+          "type": "string",
+          "description": "completed, not_planned or reopened."
+        },
+        "labels": {
+          "type": "array",
+          "description": "Label names, at most 50 UTF-8 bytes each.",
+          "max_items": 20
+        }
+      },
+      "result": {
+        "issue": "Updated issue."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "number": 1,
+          "title": "Example title",
+          "body": "Example description",
+          "state": "open",
+          "state_reason": "reopened",
+          "labels": [
+            "documentation"
+          ]
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.issue.comment": {
+      "summary": "Comment on an issue or pull request.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "number": {
+          "type": "integer",
+          "description": "Issue or pull request number.",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "body": {
+          "type": "string",
+          "description": "Markdown body.",
+          "max_bytes": 16384
+        }
+      },
+      "result": {
+        "comment": "Created comment."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "number": 1,
+          "body": "Example description"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.pr.list": {
+      "summary": "List pull requests.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "state": {
+          "type": "string",
+          "description": "open or closed. List operations also accept all."
+        },
+        "head": {
+          "type": "string",
+          "description": "Pull request head branch.",
+          "max_length": 255
+        },
+        "base": {
+          "type": "string",
+          "description": "Pull request base branch.",
+          "max_length": 255
+        },
+        "page": {
+          "type": "integer",
+          "description": "Page number.",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "per_page": {
+          "type": "integer",
+          "description": "Maximum entries per page.",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "result": {
+        "pull_requests": "Pull request summaries.",
+        "truncated": "Whether some list entries were omitted."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "state": "open",
+          "head": "work/demo",
+          "base": "main",
+          "page": 1,
+          "per_page": 5
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.pr.get": {
+      "summary": "Read a pull request with review and file information.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "number": {
+          "type": "integer",
+          "description": "Issue or pull request number.",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "result": {
+        "pull_request": "Pull request details.",
+        "reviews": "Reviews.",
+        "review_comments": "Inline review comments.",
+        "files": "Changed files.",
+        "truncated": "Whether some list entries were omitted."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "number": 1
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.pr.create": {
+      "summary": "Create a pull request.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "head": {
+          "type": "string",
+          "description": "Pull request head branch.",
+          "max_length": 255
+        },
+        "base": {
+          "type": "string",
+          "description": "Pull request base branch.",
+          "max_length": 255
+        },
+        "title": {
+          "type": "string",
+          "description": "Nonempty title.",
+          "max_bytes": 256
+        },
+        "body": {
+          "type": "string",
+          "description": "Markdown body.",
+          "max_bytes": 16384
+        },
+        "draft": {
+          "type": "boolean",
+          "description": "Create a draft pull request."
+        }
+      },
+      "result": {
+        "pull_request": "Created pull request."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "head": "work/demo",
+          "base": "main",
+          "title": "Example title",
+          "body": "Example description",
+          "draft": false
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.pr.update": {
+      "summary": "Update a pull request. Supply at least one update field.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "number": {
+          "type": "integer",
+          "description": "Issue or pull request number.",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "title": {
+          "type": "string",
+          "description": "Nonempty title.",
+          "max_bytes": 256
+        },
+        "body": {
+          "type": "string",
+          "description": "Markdown body.",
+          "max_bytes": 16384
+        },
+        "state": {
+          "type": "string",
+          "description": "open or closed. List operations also accept all."
+        },
+        "base": {
+          "type": "string",
+          "description": "Pull request base branch.",
+          "max_length": 255
+        }
+      },
+      "result": {
+        "pull_request": "Updated pull request."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "number": 1,
+          "title": "Example title",
+          "body": "Example description",
+          "state": "open",
+          "base": "main"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.pr.ready": {
+      "summary": "Mark a draft pull request ready for review.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "number": {
+          "type": "integer",
+          "description": "Issue or pull request number.",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "node_id": {
+          "type": "string",
+          "description": "Pull request GraphQL node ID.",
+          "max_length": 128
+        }
+      },
+      "result": {
+        "pull_request": "Updated pull request."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "number": 1,
+          "node_id": "PR_example"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.pr.merge": {
+      "summary": "Verify the allowed head SHA and merge. If any row matching merge_checks has yet to pass, return checks_not_passed and checks. A failed read or truncated list returns checks_unavailable.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "number": {
+          "type": "integer",
+          "description": "Issue or pull request number.",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "sha": {
+          "type": "string",
+          "description": "Expected 40-digit hexadecimal commit SHA.",
+          "min_length": 40,
+          "max_length": 40
+        },
+        "method": {
+          "type": "string",
+          "description": "Merge method. Choose merge, squash or rebase."
+        },
+        "skip_checks": {
+          "type": "boolean",
+          "description": "Skip CI checks only if allow_merge_check_bypass is enabled."
+        },
+        "delete_branch": {
+          "type": "boolean",
+          "description": "After merging, delete the head branch only if it is distinct from the default branch and the tip SHA matches."
+        }
+      },
+      "result": {
+        "merge": "Whether the merge succeeded and the SHA.",
+        "head_branch": "Null unless deletion was requested. Otherwise includes ref, deleted and reason. The reason is null, default_branch, head_moved, already_deleted, not_merged or delete_failed."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "number": 1,
+          "sha": "1111111111111111111111111111111111111111",
+          "method": "squash",
+          "skip_checks": false,
+          "delete_branch": true
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.checks.get": {
+      "summary": "Read checks and commit status for a ref.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "ref": {
+          "type": "string",
+          "description": "Branch, tag or commit reference.",
+          "max_length": 255
+        }
+      },
+      "result": {
+        "statuses": "Commit status contexts.",
+        "check_runs": "Check runs or null.",
+        "check_runs_available": "Whether check runs were available.",
+        "truncated": "Whether some list entries were omitted."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "ref": "main"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.actions.runs": {
+      "summary": "List GitHub Actions workflow runs.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "head_sha": {
+          "type": "string",
+          "description": "Filter by head commit SHA.",
+          "min_length": 40,
+          "max_length": 40
+        },
+        "branch": {
+          "type": "string",
+          "description": "Branch name without refs/heads/.",
+          "max_length": 255
+        },
+        "event": {
+          "type": "string",
+          "description": "Workflow trigger event.",
+          "max_length": 64
+        },
+        "status": {
+          "type": "string",
+          "description": "Workflow run status or conclusion."
+        },
+        "page": {
+          "type": "integer",
+          "description": "Page number.",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "per_page": {
+          "type": "integer",
+          "description": "Maximum entries per page.",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "result": {
+        "runs": "Workflow run summaries.",
+        "total_count": "Upstream total count.",
+        "truncated": "Whether some list entries were omitted."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "head_sha": "1111111111111111111111111111111111111111",
+          "branch": "work/demo",
+          "event": "push",
+          "status": "success",
+          "page": 1,
+          "per_page": 5
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.actions.jobs": {
+      "summary": "List GitHub Actions jobs and their steps.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "run_id": {
+          "type": "integer",
+          "description": "Workflow run ID.",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "filter": {
+          "type": "string",
+          "description": "Job filter, latest or all."
+        },
+        "page": {
+          "type": "integer",
+          "description": "Page number.",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "per_page": {
+          "type": "integer",
+          "description": "Maximum entries per page.",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "result": {
+        "jobs": "Job summaries with steps.",
+        "total_count": "Upstream total count.",
+        "truncated": "Whether some list entries were omitted."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "run_id": 1,
+          "filter": "latest",
+          "page": 1,
+          "per_page": 5
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.actions.job_logs": {
+      "summary": "Read a GitHub Actions job log tail. Linux requires github_log_egress.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "job_id": {
+          "type": "integer",
+          "description": "Job ID from actions.jobs.",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "tail_lines": {
+          "type": "integer",
+          "description": "Line count to keep (default 200).",
+          "minimum": 1,
+          "maximum": 2000
+        }
+      },
+      "result": {
+        "log": "UTF-8 log tail.",
+        "truncated": "Whether any log content was omitted.",
+        "total_bytes": "Full upstream byte count, or null when unknown."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "job_id": 1,
+          "tail_lines": 200
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "rate_limited",
+        "upstream_failure"
+      ]
+    },
+    "github.content.get": {
+      "summary": "Read a file or directory listing.",
+      "input": {
+        "owner": {
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "path": {
+          "type": "string",
+          "description": "Repository-relative path.",
+          "max_length": 512
+        },
+        "ref": {
+          "type": "string",
+          "description": "Branch, tag or commit reference.",
+          "max_length": 255
+        }
+      },
+      "result": {
+        "file": "File name, encoding, byte size and Base64 content.",
+        "entries": "Directory names and entry types.",
+        "truncated": "Whether some list entries were omitted."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "path": "README.md",
+          "ref": "main"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.git.advertise": {
+      "summary": "Read a Git smart HTTP ref advertisement.",
+      "input": {
+        "owner": {
+          "required": true,
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "required": true,
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        }
+      },
+      "result": {
+        "body": "Base64 Git advertisement."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    },
+    "github.git.upload_pack": {
+      "summary": "Read Git refs or objects through Git protocol v2.",
+      "input": {
+        "owner": {
+          "required": true,
+          "type": "string",
+          "description": "Repository owner.",
+          "max_length": 39
+        },
+        "repo": {
+          "required": true,
+          "type": "string",
+          "description": "Repository name. If repositories is omitted, the PAT determines repository access.",
+          "max_length": 100
+        },
+        "request": {
+          "required": true,
+          "type": "string",
+          "description": "Base64 Git protocol v2 request for ls-refs or fetch.",
+          "max_decoded_bytes": 4194304
+        }
+      },
+      "result": {
+        "body": "Base64 Git protocol response."
+      },
+      "examples": [
+        {
+          "owner": "example",
+          "repo": "demo",
+          "request": "MDAxNGNvbW1hbmQ9bHMtcmVmcwowMDAxMDAwMA=="
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "rate_limited"
+      ]
+    }
+  },
+  "public_parameters": [
+    "repositories",
+    "branch_prefixes",
+    "allow_merge",
+    "merge_checks",
+    "allow_merge_check_bypass",
+    "allow_release_tag",
+    "default_branch_push"
+  ]
+}

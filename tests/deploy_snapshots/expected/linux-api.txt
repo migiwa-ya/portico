@@ -1,0 +1,1041 @@
+===== approved-files.txt =====
+bridge-identity.json
+enabled-lanes.json
+lane-bindings.json
+lane-runtime.json
+portico
+portico-gateway
+portico.nft
+python-release.json
+python/adapters/selected.json
+python/presets/anthropic/preset.json
+python/presets/colab/preset.json
+python/presets/enabled.json
+python/presets/gemini/preset.json
+python/presets/github/preset.json
+python/presets/jev/preset.json
+python/presets/openai_compatible/preset.json
+python/presets/openai_image/preset.json
+systemd/portico-main-bridge.service
+systemd/portico-main-control.socket
+systemd/portico-main-key.socket
+systemd/portico-main-lane-anthropic-api.service
+systemd/portico-main-lane-anthropic-api.socket
+systemd/portico-main-lane-gemini-api.service
+systemd/portico-main-lane-gemini-api.socket
+systemd/portico-main-lane-openai-api.service
+systemd/portico-main-lane-openai-api.socket
+systemd/portico-main-lane-opencode-go-api.service
+systemd/portico-main-lane-opencode-go-api.socket
+systemd/portico-main-nftables-check.service
+systemd/portico-main-nftables-check.timer
+systemd/portico-main-nftables.service
+
+===== bridge-identity.json (mode=0o444) =====
+{
+  "uid": 62999
+}
+
+===== directories.json =====
+{}
+
+===== enabled-lanes.json (mode=0o444) =====
+["anthropic-api", "gemini-api", "openai-api", "opencode-go-api"]
+
+===== lane-bindings.json (mode=0o440) =====
+[
+  {
+    "binding": {
+      "kind": "file",
+      "name": "anthropic-api"
+    },
+    "cgroup": "/system.slice/portico-main-lane-anthropic-api.service",
+    "credential_shape": {
+      "max": 512,
+      "prefix": {
+        "row": "prefix"
+      },
+      "raw": "[A-Za-z0-9._-]+",
+      "reserved": true,
+      "suffix_max": 256,
+      "suffix_min": 16,
+      "trim": true,
+      "type": "text"
+    },
+    "lane": "anthropic-api",
+    "prefix": "example-project",
+    "shape": "chat",
+    "uid": 63011
+  },
+  {
+    "binding": {
+      "kind": "file",
+      "name": "gemini-api"
+    },
+    "cgroup": "/system.slice/portico-main-lane-gemini-api.service",
+    "credential_shape": {
+      "max": 512,
+      "prefix": {
+        "row": "prefix"
+      },
+      "raw": "[A-Za-z0-9._-]+",
+      "reserved": true,
+      "suffix_max": 256,
+      "suffix_min": 16,
+      "trim": true,
+      "type": "text"
+    },
+    "lane": "gemini-api",
+    "prefix": "example-project",
+    "shape": "chat",
+    "uid": 63001
+  },
+  {
+    "binding": {
+      "kind": "file",
+      "name": "openai-api"
+    },
+    "cgroup": "/system.slice/portico-main-lane-openai-api.service",
+    "credential_shape": {
+      "max": 512,
+      "prefix": {
+        "row": "prefix"
+      },
+      "raw": "[A-Za-z0-9._-]+",
+      "reserved": true,
+      "suffix_max": 256,
+      "suffix_min": 16,
+      "trim": true,
+      "type": "text"
+    },
+    "lane": "openai-api",
+    "prefix": "example-project",
+    "shape": "chat",
+    "uid": 63009
+  },
+  {
+    "binding": {
+      "kind": "file",
+      "name": "opencode-go-api"
+    },
+    "cgroup": "/system.slice/portico-main-lane-opencode-go-api.service",
+    "credential_shape": {
+      "max": 512,
+      "prefix": {
+        "row": "prefix"
+      },
+      "raw": "[A-Za-z0-9._-]+",
+      "reserved": true,
+      "suffix_max": 256,
+      "suffix_min": 16,
+      "trim": true,
+      "type": "text"
+    },
+    "lane": "opencode-go-api",
+    "prefix": "example-project",
+    "shape": "chat",
+    "uid": 63002
+  }
+]
+
+===== lane-runtime.json (mode=0o444) =====
+{
+  "anthropic-api": {
+    "body_limit": 33554432,
+    "bootstrap": "secrets/anthropic-api",
+    "bridge_uid": 62999,
+    "callers": {
+      "1000": {
+        "seats": [
+          "claude-fable-5-2",
+          "claude-haiku-5-5",
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ]
+      }
+    },
+    "credential_prefix": "example-project",
+    "egress": "api.anthropic.com:443",
+    "image_limit": 4194304,
+    "interpreter": "/usr/local/lib/portico-python/3.13.18/bin/python3.13",
+    "maximum_seconds": 60,
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "seats": {
+      "claude-fable-5-2": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "claude-haiku-5-5": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "claude-opus-5-5": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "claude-sonnet-5-5": {
+        "parameters": {},
+        "state": "enabled"
+      }
+    },
+    "uid": 63011
+  },
+  "gemini-api": {
+    "body_limit": 33554432,
+    "bootstrap": "secrets/gemini-api",
+    "bridge_uid": 62999,
+    "callers": {
+      "1000": {
+        "seats": [
+          "gemini-3.8-flash",
+          "gemini-pro-latest"
+        ]
+      }
+    },
+    "credential_prefix": "example-project",
+    "egress": "generativelanguage.googleapis.com:443",
+    "image_limit": 4194304,
+    "interpreter": "/usr/local/lib/portico-python/3.13.18/bin/python3.13",
+    "maximum_seconds": 60,
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "uid": 63001
+  },
+  "openai-api": {
+    "body_limit": 33554432,
+    "bootstrap": "secrets/openai-api",
+    "bridge_uid": 62999,
+    "callers": {
+      "1000": {
+        "seats": [
+          "gpt-6-luna",
+          "gpt-6.1-terra",
+          "gpt-6.2-sol",
+          "gpt-6.3-astra"
+        ]
+      }
+    },
+    "credential_prefix": "example-project",
+    "egress": "api.openai.com:443",
+    "image_limit": 4194304,
+    "interpreter": "/usr/local/lib/portico-python/3.13.18/bin/python3.13",
+    "maximum_seconds": 60,
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "seats": {
+      "gpt-6-luna": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "gpt-6.1-terra": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "gpt-6.2-sol": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "gpt-6.3-astra": {
+        "parameters": {},
+        "state": "enabled"
+      }
+    },
+    "uid": 63009
+  },
+  "opencode-go-api": {
+    "body_limit": 33554432,
+    "bootstrap": "secrets/opencode-go-api",
+    "bridge_uid": 62999,
+    "callers": {
+      "1000": {
+        "seats": [
+          "deepseek-v4-pro",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash-fast",
+          "glm-5.3",
+          "glm-5.3-flash",
+          "glm-5.4",
+          "hy4",
+          "hy4-flash",
+          "kimi-k3",
+          "kimi-k3.1-pro",
+          "longcat-2.5",
+          "qwen3.7-plus",
+          "qwen3.8-flash",
+          "qwen3.8-max",
+          "qwen4-max",
+          "step-5"
+        ]
+      }
+    },
+    "credential_prefix": "example-project",
+    "egress": "opencode.ai:443",
+    "image_limit": 4194304,
+    "interpreter": "/usr/local/lib/portico-python/3.13.18/bin/python3.13",
+    "maximum_seconds": 60,
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "uid": 63002
+  }
+}
+
+===== modes.json =====
+{
+  "bridge-identity.json": "0o444",
+  "enabled-lanes.json": "0o444",
+  "lane-bindings.json": "0o440",
+  "lane-runtime.json": "0o444",
+  "portico": "0o555",
+  "portico-gateway": "0o555",
+  "portico.nft": "0o644",
+  "python-release.json": "0o444",
+  "python/adapters/selected.json": "0o444",
+  "python/presets/anthropic/preset.json": "0o444",
+  "python/presets/colab/preset.json": "0o444",
+  "python/presets/enabled.json": "0o444",
+  "python/presets/gemini/preset.json": "0o444",
+  "python/presets/github/preset.json": "0o444",
+  "python/presets/jev/preset.json": "0o444",
+  "python/presets/openai_compatible/preset.json": "0o444",
+  "python/presets/openai_image/preset.json": "0o444",
+  "systemd/portico-main-bridge.service": "0o644",
+  "systemd/portico-main-control.socket": "0o644",
+  "systemd/portico-main-key.socket": "0o644",
+  "systemd/portico-main-lane-anthropic-api.service": "0o644",
+  "systemd/portico-main-lane-anthropic-api.socket": "0o644",
+  "systemd/portico-main-lane-gemini-api.service": "0o644",
+  "systemd/portico-main-lane-gemini-api.socket": "0o644",
+  "systemd/portico-main-lane-openai-api.service": "0o644",
+  "systemd/portico-main-lane-openai-api.socket": "0o644",
+  "systemd/portico-main-lane-opencode-go-api.service": "0o644",
+  "systemd/portico-main-lane-opencode-go-api.socket": "0o644",
+  "systemd/portico-main-nftables-check.service": "0o644",
+  "systemd/portico-main-nftables-check.timer": "0o644",
+  "systemd/portico-main-nftables.service": "0o644"
+}
+
+===== package-files.txt =====
+adapters/__init__.py
+adapters/credentials.py
+adapters/enabled.py
+adapters/file/__init__.py
+lanes/__init__.py
+lanes/api/__init__.py
+lanes/api/github_api.py
+lanes/api/google_oauth.py
+lanes/api/http_transport.py
+lanes/api/jwt_credentials.py
+lanes/api/jwt_signing.py
+lanes/api/oauth.py
+lanes/api/passthrough_worker.py
+lanes/api/worker_http.py
+lanes/discovery.py
+lanes/hook_index.py
+lanes/hooks.py
+lanes/passthrough.py
+lanes/plugins.py
+lanes/presets.py
+lanes/registration.py
+lanes/source.py
+portico/__init__.py
+portico/broker.py
+portico/callers.py
+portico/catalog.py
+portico/chat.py
+portico/cli.py
+portico/contracts.py
+portico/core.py
+portico/credential_shapes.py
+portico/credentials.py
+portico/managed.py
+portico/managed_worker.py
+portico/media.py
+portico/operation.py
+portico/passthrough.py
+portico/plugins.py
+portico/public.py
+portico/responses.py
+portico/wire.py
+portico/worker_exchange.py
+presets/anthropic/__init__.py
+presets/anthropic/adapter.py
+presets/anthropic/definition.json
+presets/anthropic/help.json
+presets/anthropic/planning.py
+presets/anthropic/preset.json
+presets/colab/__init__.py
+presets/colab/codec.py
+presets/colab/colab_origin.py
+presets/colab/colab_policy.py
+presets/colab/definition.json
+presets/colab/deploy.py
+presets/colab/files.py
+presets/colab/help.json
+presets/colab/jobs.py
+presets/colab/lifecycle.py
+presets/colab/mcp.py
+presets/colab/preset.json
+presets/colab/relay.py
+presets/colab/runtime.py
+presets/gemini/__init__.py
+presets/gemini/adapter.py
+presets/gemini/definition.json
+presets/gemini/help.json
+presets/gemini/planning.py
+presets/gemini/preset.json
+presets/github/__init__.py
+presets/github/codec.py
+presets/github/definition.json
+presets/github/deploy.py
+presets/github/git_data.py
+presets/github/github_logs.py
+presets/github/help.json
+presets/github/inputs.py
+presets/github/job_logs.py
+presets/github/merge.py
+presets/github/preset.json
+presets/github/results.py
+presets/github/runtime.py
+presets/github/smart_http.py
+presets/jev/__init__.py
+presets/jev/codec.py
+presets/jev/definition.json
+presets/jev/help.json
+presets/jev/preset.json
+presets/openai_compatible/__init__.py
+presets/openai_compatible/adapter.py
+presets/openai_compatible/codec.py
+presets/openai_compatible/driver.py
+presets/openai_compatible/lanes/openai-api/definition.json
+presets/openai_compatible/lanes/openai-api/help.json
+presets/openai_compatible/lanes/opencode-go-api/definition.json
+presets/openai_compatible/lanes/opencode-go-api/help.json
+presets/openai_compatible/planning.py
+presets/openai_compatible/preset.json
+presets/openai_compatible/responses.py
+presets/openai_image/__init__.py
+presets/openai_image/codec.py
+presets/openai_image/definition.json
+presets/openai_image/deploy.py
+presets/openai_image/help.json
+presets/openai_image/image_budget.py
+presets/openai_image/preset.json
+presets/openai_image/pricing.py
+presets/openai_image/runtime.py
+runtime/__init__.py
+runtime/common/__init__.py
+runtime/common/bridge_control.py
+runtime/common/cli_entry.py
+runtime/common/deployment_shapes.py
+runtime/common/inference_worker.py
+runtime/common/isolated.py
+runtime/common/lane_daemon.py
+runtime/common/lane_gateway.py
+runtime/common/limits.py
+runtime/common/paths.py
+runtime/common/sessions/__init__.py
+runtime/common/sessions/service.py
+runtime/common/sessions/store.py
+runtime/common/sessions/sweep.py
+runtime/common/worker_auth.py
+runtime/common/worker_process.py
+runtime/common/worker_supervisor.py
+runtime/linux/__init__.py
+runtime/linux/activation.py
+runtime/linux/artifacts.py
+runtime/linux/bridge.py
+runtime/linux/bridge_entry.py
+runtime/linux/cli_entry.py
+runtime/linux/diagnostics.py
+runtime/linux/egress_dns.py
+runtime/linux/egress_proxy.py
+runtime/linux/egress_proxy_entry.py
+runtime/linux/gateway.py
+runtime/linux/gateway_agent.py
+runtime/linux/identity.py
+runtime/linux/lane_daemon.py
+runtime/linux/lane_entry.py
+runtime/linux/lane_gateway.py
+runtime/linux/session_sweep.py
+runtime/linux/sockets.py
+runtime/linux/worker_process.py
+runtime/linux/worker_sandbox.py
+setup/__init__.py
+setup/common/__init__.py
+setup/common/admin.py
+setup/common/entries.py
+setup/common/lane_deployment.py
+setup/common/postinstall_check.py
+setup/common/presets.py
+setup/common/settings.py
+setup/common/shapes.py
+setup/common/uninstall.py
+setup/common/verification_failure.py
+setup/common/verify_review.py
+setup/linux/__init__.py
+setup/linux/admin.py
+setup/linux/build.py
+setup/linux/install.py
+setup/linux/lane_deployment.py
+setup/linux/nftables.py
+setup/linux/postinstall_check.py
+setup/linux/sections.py
+setup/linux/session_deployment.py
+setup/linux/systemd.py
+setup/linux/uninstall.py
+setup/linux/verify_review.py
+
+===== portico (mode=0o555) =====
+#!/usr/local/lib/portico-python/3.13.18/bin/python3.13 -IB
+from pathlib import Path
+from runpy import run_path
+import sys
+
+if len(sys.argv) != 1:
+    raise SystemExit(2)
+root = Path(__file__).resolve().parent
+sys.argv.append("--cli")
+run_path(str(root / "python/runtime/linux/gateway.py"), run_name="__main__")
+
+===== portico-gateway (mode=0o555) =====
+#!/usr/local/lib/portico-python/3.13.18/bin/python3.13 -IB
+from pathlib import Path
+from runpy import run_path
+import sys
+
+if len(sys.argv) != 1:
+    raise SystemExit(2)
+root = Path(__file__).resolve().parent
+run_path(str(root / "python/runtime/linux/gateway.py"), run_name="__main__")
+
+===== portico.nft (mode=0o644) =====
+table inet portico_main {
+  chain output {
+    type filter hook output priority 0; policy accept;
+    meta skuid 63001 ip daddr { 192.0.2.53 } udp dport 53 accept
+    meta skuid 63001 ip daddr { 192.0.2.53 } tcp dport 53 accept
+    meta skuid 63001 ip6 daddr { 2001:db8::53 } udp dport 53 accept
+    meta skuid 63001 ip6 daddr { 2001:db8::53 } tcp dport 53 accept
+    meta skuid 63001 fib daddr type local drop
+    meta skuid 63001 tcp dport 443 accept
+    meta skuid 63001 drop
+    meta skuid 63002 ip daddr { 192.0.2.53 } udp dport 53 accept
+    meta skuid 63002 ip daddr { 192.0.2.53 } tcp dport 53 accept
+    meta skuid 63002 ip6 daddr { 2001:db8::53 } udp dport 53 accept
+    meta skuid 63002 ip6 daddr { 2001:db8::53 } tcp dport 53 accept
+    meta skuid 63002 fib daddr type local drop
+    meta skuid 63002 tcp dport 443 accept
+    meta skuid 63002 drop
+    meta skuid 63009 ip daddr { 192.0.2.53 } udp dport 53 accept
+    meta skuid 63009 ip daddr { 192.0.2.53 } tcp dport 53 accept
+    meta skuid 63009 ip6 daddr { 2001:db8::53 } udp dport 53 accept
+    meta skuid 63009 ip6 daddr { 2001:db8::53 } tcp dport 53 accept
+    meta skuid 63009 fib daddr type local drop
+    meta skuid 63009 tcp dport 443 accept
+    meta skuid 63009 drop
+    meta skuid 63011 ip daddr { 192.0.2.53 } udp dport 53 accept
+    meta skuid 63011 ip daddr { 192.0.2.53 } tcp dport 53 accept
+    meta skuid 63011 ip6 daddr { 2001:db8::53 } udp dport 53 accept
+    meta skuid 63011 ip6 daddr { 2001:db8::53 } tcp dport 53 accept
+    meta skuid 63011 fib daddr type local drop
+    meta skuid 63011 tcp dport 443 accept
+    meta skuid 63011 drop
+    meta skuid 62999 drop
+  }
+}
+
+===== python-release.json (mode=0o444) =====
+{
+  "device": 0,
+  "executable": "/usr/local/lib/portico-python/3.13.18/bin/python3.13",
+  "inode": 0,
+  "sha256": "<sha256>",
+  "version": "3.13.18"
+}
+
+===== python/adapters/selected.json (mode=0o444) =====
+{"file": "file"}
+
+===== python/presets/enabled.json (mode=0o444) =====
+{
+  "anthropic": {},
+  "colab": {},
+  "gemini": {},
+  "github": {},
+  "jev": {},
+  "openai_compatible": {},
+  "openai_image": {}
+}
+
+===== systemd/portico-main-bridge.service (mode=0o644) =====
+[Unit]
+Description=Portico bridge_entry
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=portico_bridge
+Group=portico_bridge
+ExecStart=/usr/local/lib/portico-python/3.13.18/bin/python3.13 -I -B /usr/local/lib/portico-main/python/runtime/linux/bridge_entry.py
+WorkingDirectory=/usr/local/lib/portico-main
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+KillMode=control-group
+TimeoutStopSec=5s
+LimitCORE=0
+StandardOutput=null
+StandardError=journal
+ReadWritePaths=
+Sockets=portico-main-control.socket portico-main-key.socket
+LoadCredential=anthropic-api:/usr/local/lib/portico-main/secrets/anthropic-api
+LoadCredential=gemini-api:/usr/local/lib/portico-main/secrets/gemini-api
+LoadCredential=openai-api:/usr/local/lib/portico-main/secrets/openai-api
+LoadCredential=opencode-go-api:/usr/local/lib/portico-main/secrets/opencode-go-api
+
+[Service]
+SupplementaryGroups=portico_connect
+
+[Unit]
+Requires=portico-main-nftables.service
+After=portico-main-nftables.service
+BindsTo=portico-main-nftables.service
+
+[Service]
+ExecStartPre=+/bin/sh -c '/usr/sbin/nft -t list table inet portico_main >/dev/null 2>&1 || { echo portico_nft_table_missing; exit 1; }'
+
+===== systemd/portico-main-control.socket (mode=0o644) =====
+[Unit]
+Description=Portico WorkerControl socket
+
+[Socket]
+ListenStream=/usr/local/lib/portico-main/run/worker-control.sock
+SocketUser=root
+SocketGroup=portico_connect
+SocketMode=0660
+DirectoryMode=0711
+RemoveOnStop=yes
+FileDescriptorName=WorkerControl
+Service=portico-main-bridge.service
+
+[Install]
+WantedBy=sockets.target
+
+[Unit]
+Requires=portico-main-nftables.service
+After=portico-main-nftables.service
+BindsTo=portico-main-nftables.service
+
+===== systemd/portico-main-key.socket (mode=0o644) =====
+[Unit]
+Description=Portico WorkerKey socket
+
+[Socket]
+ListenStream=/usr/local/lib/portico-main/run/keys/worker-key.sock
+SocketUser=root
+SocketGroup=portico_connect
+SocketMode=0660
+DirectoryMode=0711
+RemoveOnStop=yes
+FileDescriptorName=WorkerKey
+Service=portico-main-bridge.service
+
+[Install]
+WantedBy=sockets.target
+
+[Unit]
+Requires=portico-main-nftables.service
+After=portico-main-nftables.service
+BindsTo=portico-main-nftables.service
+
+===== systemd/portico-main-lane-anthropic-api.service (mode=0o644) =====
+[Unit]
+Description=Portico lane_entry
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=portico_anthropic_api
+Group=portico_anthropic_api
+ExecStart=/usr/local/lib/portico-python/3.13.18/bin/python3.13 -I -B /usr/local/lib/portico-main/python/runtime/linux/lane_entry.py anthropic-api
+WorkingDirectory=/usr/local/lib/portico-main
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+KillMode=control-group
+TimeoutStopSec=5s
+LimitCORE=0
+StandardOutput=null
+StandardError=journal
+ReadWritePaths=/usr/local/lib/portico-main/jobs/anthropic-api
+ProtectProc=invisible
+SupplementaryGroups=portico_connect
+Sockets=portico-main-lane-anthropic-api.socket
+
+[Service]
+Slice=system.slice
+Delegate=no
+
+[Unit]
+Requires=portico-main-control.socket portico-main-key.socket
+After=portico-main-control.socket portico-main-key.socket
+
+[Unit]
+Requires=portico-main-nftables.service
+After=portico-main-nftables.service
+BindsTo=portico-main-nftables.service
+
+[Service]
+ExecStartPre=+/bin/sh -c '/usr/sbin/nft -t list table inet portico_main >/dev/null 2>&1 || { echo portico_nft_table_missing; exit 1; }'
+
+===== systemd/portico-main-lane-anthropic-api.socket (mode=0o644) =====
+[Unit]
+Description=Portico Requests socket
+
+[Socket]
+ListenStream=/usr/local/lib/portico-main/run/anthropic-api.sock
+SocketUser=root
+SocketGroup=1000
+SocketMode=0660
+DirectoryMode=0711
+RemoveOnStop=yes
+FileDescriptorName=Requests
+Service=portico-main-lane-anthropic-api.service
+
+[Install]
+WantedBy=sockets.target
+
+[Unit]
+Requires=portico-main-nftables.service
+After=portico-main-nftables.service
+BindsTo=portico-main-nftables.service
+
+===== systemd/portico-main-lane-gemini-api.service (mode=0o644) =====
+[Unit]
+Description=Portico lane_entry
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=portico_gemini_api
+Group=portico_gemini_api
+ExecStart=/usr/local/lib/portico-python/3.13.18/bin/python3.13 -I -B /usr/local/lib/portico-main/python/runtime/linux/lane_entry.py gemini-api
+WorkingDirectory=/usr/local/lib/portico-main
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+KillMode=control-group
+TimeoutStopSec=5s
+LimitCORE=0
+StandardOutput=null
+StandardError=journal
+ReadWritePaths=/usr/local/lib/portico-main/jobs/gemini-api
+ProtectProc=invisible
+SupplementaryGroups=portico_connect
+Sockets=portico-main-lane-gemini-api.socket
+
+[Service]
+Slice=system.slice
+Delegate=no
+
+[Unit]
+Requires=portico-main-control.socket portico-main-key.socket
+After=portico-main-control.socket portico-main-key.socket
+
+[Unit]
+Requires=portico-main-nftables.service
+After=portico-main-nftables.service
+BindsTo=portico-main-nftables.service
+
+[Service]
+ExecStartPre=+/bin/sh -c '/usr/sbin/nft -t list table inet portico_main >/dev/null 2>&1 || { echo portico_nft_table_missing; exit 1; }'
+
+===== systemd/portico-main-lane-gemini-api.socket (mode=0o644) =====
+[Unit]
+Description=Portico Requests socket
+
+[Socket]
+ListenStream=/usr/local/lib/portico-main/run/gemini-api.sock
+SocketUser=root
+SocketGroup=1000
+SocketMode=0660
+DirectoryMode=0711
+RemoveOnStop=yes
+FileDescriptorName=Requests
+Service=portico-main-lane-gemini-api.service
+
+[Install]
+WantedBy=sockets.target
+
+[Unit]
+Requires=portico-main-nftables.service
+After=portico-main-nftables.service
+BindsTo=portico-main-nftables.service
+
+===== systemd/portico-main-lane-openai-api.service (mode=0o644) =====
+[Unit]
+Description=Portico lane_entry
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=portico_openai_api
+Group=portico_openai_api
+ExecStart=/usr/local/lib/portico-python/3.13.18/bin/python3.13 -I -B /usr/local/lib/portico-main/python/runtime/linux/lane_entry.py openai-api
+WorkingDirectory=/usr/local/lib/portico-main
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+KillMode=control-group
+TimeoutStopSec=5s
+LimitCORE=0
+StandardOutput=null
+StandardError=journal
+ReadWritePaths=/usr/local/lib/portico-main/jobs/openai-api
+ProtectProc=invisible
+SupplementaryGroups=portico_connect
+Sockets=portico-main-lane-openai-api.socket
+
+[Service]
+Slice=system.slice
+Delegate=no
+
+[Unit]
+Requires=portico-main-control.socket portico-main-key.socket
+After=portico-main-control.socket portico-main-key.socket
+
+[Unit]
+Requires=portico-main-nftables.service
+After=portico-main-nftables.service
+BindsTo=portico-main-nftables.service
+
+[Service]
+ExecStartPre=+/bin/sh -c '/usr/sbin/nft -t list table inet portico_main >/dev/null 2>&1 || { echo portico_nft_table_missing; exit 1; }'
+
+===== systemd/portico-main-lane-openai-api.socket (mode=0o644) =====
+[Unit]
+Description=Portico Requests socket
+
+[Socket]
+ListenStream=/usr/local/lib/portico-main/run/openai-api.sock
+SocketUser=root
+SocketGroup=1000
+SocketMode=0660
+DirectoryMode=0711
+RemoveOnStop=yes
+FileDescriptorName=Requests
+Service=portico-main-lane-openai-api.service
+
+[Install]
+WantedBy=sockets.target
+
+[Unit]
+Requires=portico-main-nftables.service
+After=portico-main-nftables.service
+BindsTo=portico-main-nftables.service
+
+===== systemd/portico-main-lane-opencode-go-api.service (mode=0o644) =====
+[Unit]
+Description=Portico lane_entry
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=portico_opencode_go_api
+Group=portico_opencode_go_api
+ExecStart=/usr/local/lib/portico-python/3.13.18/bin/python3.13 -I -B /usr/local/lib/portico-main/python/runtime/linux/lane_entry.py opencode-go-api
+WorkingDirectory=/usr/local/lib/portico-main
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+KillMode=control-group
+TimeoutStopSec=5s
+LimitCORE=0
+StandardOutput=null
+StandardError=journal
+ReadWritePaths=/usr/local/lib/portico-main/jobs/opencode-go-api
+ProtectProc=invisible
+SupplementaryGroups=portico_connect
+Sockets=portico-main-lane-opencode-go-api.socket
+
+[Service]
+Slice=system.slice
+Delegate=no
+
+[Unit]
+Requires=portico-main-control.socket portico-main-key.socket
+After=portico-main-control.socket portico-main-key.socket
+
+[Unit]
+Requires=portico-main-nftables.service
+After=portico-main-nftables.service
+BindsTo=portico-main-nftables.service
+
+[Service]
+ExecStartPre=+/bin/sh -c '/usr/sbin/nft -t list table inet portico_main >/dev/null 2>&1 || { echo portico_nft_table_missing; exit 1; }'
+
+===== systemd/portico-main-lane-opencode-go-api.socket (mode=0o644) =====
+[Unit]
+Description=Portico Requests socket
+
+[Socket]
+ListenStream=/usr/local/lib/portico-main/run/opencode-go-api.sock
+SocketUser=root
+SocketGroup=1000
+SocketMode=0660
+DirectoryMode=0711
+RemoveOnStop=yes
+FileDescriptorName=Requests
+Service=portico-main-lane-opencode-go-api.service
+
+[Install]
+WantedBy=sockets.target
+
+[Unit]
+Requires=portico-main-nftables.service
+After=portico-main-nftables.service
+BindsTo=portico-main-nftables.service
+
+===== systemd/portico-main-nftables-check.service (mode=0o644) =====
+[Unit]
+Description=Portico nftables table check
+
+[Service]
+Type=oneshot
+StandardOutput=journal
+ExecStart=/bin/sh -c 'if /usr/sbin/nft -t list table inet portico_main >/dev/null 2>&1; then exit 0; fi; echo portico_nft_table_missing; exec /usr/bin/systemctl stop portico-main-nftables.service'
+
+===== systemd/portico-main-nftables-check.timer (mode=0o644) =====
+[Unit]
+Description=Check the Portico nftables table periodically
+After=portico-main-nftables.service
+PartOf=portico-main-nftables.service
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=30s
+AccuracySec=1s
+Unit=portico-main-nftables-check.service
+
+[Install]
+WantedBy=timers.target
+
+===== systemd/portico-main-nftables.service (mode=0o644) =====
+[Unit]
+Description=Portico private nftables table
+DefaultDependencies=no
+After=local-fs.target
+Before=sockets.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /usr/local/lib/portico-main/portico.nft
+ExecStop=-/usr/sbin/nft delete table inet portico_main
+
+[Install]
+WantedBy=multi-user.target
+
+===== systemd/user/portico-main-gateway.service =====
+[Unit]
+Description=Portico loopback gateway
+
+[Service]
+Type=exec
+ExecStart=/usr/local/lib/portico-main/portico-gateway
+Environment=PORTICO_PORT=18081
+Environment="PORTICO_LOCAL_TOKEN_FILE=/home/default/.config/portico/local-token"
+UnsetEnvironment=PORTICO_LOCAL_TOKEN
+Restart=on-failure
+RestartSec=2s
+UMask=0077
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+LockPersonality=yes
+SystemCallArchitectures=native
+LimitCORE=0
+
+[Install]
+WantedBy=default.target

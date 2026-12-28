@@ -1,0 +1,82 @@
+{
+  "name": "github",
+  "plugins": [
+    "presets.github.codec"
+  ],
+  "lanes": [
+    {
+      "order": 9,
+      "id": "github-repo-ops",
+      "definition": "presets/github/definition.json",
+      "driver": "github",
+      "operation_namespace": "github",
+      "shape": "op",
+      "operations": [
+        "github.repo.get",
+        "github.ref.get",
+        "github.issue.list",
+        "github.issue.get",
+        "github.issue.comments",
+        "github.issue.create",
+        "github.issue.update",
+        "github.issue.comment",
+        "github.pr.list",
+        "github.pr.get",
+        "github.pr.create",
+        "github.pr.update",
+        "github.pr.ready",
+        "github.pr.merge",
+        "github.checks.get",
+        "github.actions.runs",
+        "github.actions.jobs",
+        "github.actions.job_logs",
+        "github.content.get",
+        "github.push",
+        "github.branch.delete",
+        "github.tag.create",
+        "github.git.advertise",
+        "github.git.upload_pack"
+      ],
+      "binding": "github.api",
+      "connector": "custom.github-api",
+      "revision": 1
+    }
+  ],
+  "hooks": [
+    {
+      "name": "job-logs",
+      "lane": "github-repo-ops",
+      "relay": "presets.github.github_logs",
+      "runtime": "presets.github.runtime",
+      "reserved_ports": [
+        14443
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "order": 5,
+      "name": "github_log_egress",
+      "platform": "linux",
+      "module": "presets.github.deploy"
+    }
+  ],
+  "platform_files": {
+    "linux": [
+      "runtime/linux/egress_proxy.py",
+      "runtime/linux/egress_proxy_entry.py"
+    ]
+  },
+  "files": [
+    "presets/github/__init__.py",
+    "presets/github/codec.py",
+    "presets/github/git_data.py",
+    "presets/github/inputs.py",
+    "presets/github/job_logs.py",
+    "presets/github/merge.py",
+    "presets/github/results.py",
+    "presets/github/smart_http.py",
+    "lanes/api/github_api.py",
+    "presets/github/github_logs.py"
+  ]
+}

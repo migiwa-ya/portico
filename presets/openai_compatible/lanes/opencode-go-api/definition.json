@@ -1,0 +1,531 @@
+{
+  "schema_version": 1,
+  "id": "opencode-go-api",
+  "shape": "chat",
+  "operation": "chat.generate",
+  "driver": "openai-compatible",
+  "wire": "chat-completions",
+  "endpoint": "https://opencode.ai/inference/go/v1/chat/completions",
+  "credential": {
+    "binding": "go.generate",
+    "kind": "bearer"
+  },
+  "headers": {
+    "user-agent": "Portico/1.0"
+  },
+  "request": {
+    "output_tokens_field": "max_tokens",
+    "user_text_blocks": true,
+    "session_header": {
+      "name": "x-opencode-session",
+      "default": "portico-default"
+    }
+  },
+  "response": {
+    "list_cost_path": [
+      "opencode",
+      "list_cost"
+    ],
+    "usage_fallbacks": {
+      "reasoning_tokens": [
+        [
+          "opencode",
+          "tokens",
+          "reasoning"
+        ]
+      ],
+      "cached_tokens": [
+        [
+          "prompt_cache_hit_tokens"
+        ],
+        [
+          "opencode",
+          "tokens",
+          "cache_read"
+        ]
+      ]
+    },
+    "empty_length_error": true
+  },
+  "seats": [
+    {
+      "id": "qwen4-max",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "qwen4-max",
+      "limits": {
+        "output_min": 2,
+        "output_default": 8000,
+        "output_max": 262144
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "low",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "low",
+        "rule": {
+          "kind": "budget",
+          "cap": 1200,
+          "floor": 1,
+          "divisor": 2
+        }
+      },
+      "evidence": [
+        "Recheck with presets/openai_compatible/tools/probe_go_tools.py --seat qwen4-max --check tools --check effort --check image"
+      ]
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "kimi-k3.1-pro",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 1048576
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "high",
+          "low",
+          "max"
+        ],
+        "rule": {
+          "kind": "remap",
+          "from": [
+            "high",
+            "max"
+          ],
+          "when_omitted": true,
+          "to": "low"
+        }
+      },
+      "evidence": [
+        "Recheck with presets/openai_compatible/tools/probe_go_tools.py --seat kimi-k3.1-pro --check tools --check effort --check image"
+      ]
+    },
+    {
+      "id": "glm-5.3",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "glm-5.3",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 131072
+      },
+      "capabilities": {
+        "images": [],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "high",
+          "low",
+          "max"
+        ]
+      },
+      "evidence": [
+        "Recheck with presets/openai_compatible/tools/probe_go_tools.py --seat glm-5.3 --check tools --check effort --check image"
+      ]
+    },
+    {
+      "id": "glm-5.3-flash",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "glm-5.3-flash",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 131072
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "high",
+          "low",
+          "max"
+        ]
+      },
+      "evidence": [
+        "Recheck with presets/openai_compatible/tools/probe_go_tools.py --seat glm-5.3-flash --check tools --check effort --check image"
+      ]
+    },
+    {
+      "id": "deepseek-v4.1-flash",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "deepseek-v4.1-flash",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 384000
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "high",
+          "low",
+          "max"
+        ]
+      },
+      "evidence": [
+        "Recheck with presets/openai_compatible/tools/probe_go_tools.py --seat deepseek-v4.1-flash --check tools --check effort --check image"
+      ]
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "deepseek-v4-pro",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 384000
+      },
+      "capabilities": {
+        "images": [],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "high",
+          "low",
+          "max"
+        ]
+      },
+      "evidence": [
+        "Recheck with presets/openai_compatible/tools/probe_go_tools.py --seat deepseek-v4-pro --check tools --check effort --check image"
+      ]
+    },
+    {
+      "id": "hy4",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "hy4",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 65536
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "high",
+          "none"
+        ]
+      },
+      "evidence": [
+        "Recheck with presets/openai_compatible/tools/probe_go_tools.py --seat hy4 --check tools --check effort --check image"
+      ]
+    },
+    {
+      "id": "step-5",
+      "state": "enabled",
+      "selection": "explicit-only",
+      "upstream_model": "step-5",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 65536
+      },
+      "capabilities": {
+        "images": [],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      "evidence": [
+        "Recheck with presets/openai_compatible/tools/probe_go_tools.py --seat step-5 --check effort",
+        "https://raw.githubusercontent.com/anomalyco/models.dev/dev/providers/opencode-go/models/step-5.toml",
+        "https://platform.stepfun.ai/docs/en/api-reference/chat/chat-completion-create",
+        "https://platform.stepfun.ai/docs/en/guides/models/step-5"
+      ],
+      "pricing_usd_per_million_tokens": {
+        "input": 1.0,
+        "output": 2.7
+      }
+    },
+    {
+      "id": "kimi-k3",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "kimi-k3",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 1048576
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "max"
+        ]
+      },
+      "evidence": [
+        "https://opencode.ai/inference/go/v1/models",
+        "https://opencode.ai/docs/go/",
+        "presets/openai_compatible/tools/probe_go_tools.py --check tools --check effort --check image (2026-12-17)"
+      ]
+    },
+    {
+      "id": "qwen3.8-max",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "qwen3.8-max",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 131072
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "low",
+          "medium",
+          "xhigh"
+        ]
+      },
+      "evidence": [
+        "https://opencode.ai/inference/go/v1/models",
+        "https://opencode.ai/docs/go/",
+        "presets/openai_compatible/tools/probe_go_tools.py --check tools --check effort --check image (2026-12-17)"
+      ]
+    },
+    {
+      "id": "qwen3.8-flash",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "qwen3.8-flash",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 131072
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "low",
+          "medium",
+          "xhigh"
+        ]
+      },
+      "evidence": [
+        "https://opencode.ai/inference/go/v1/models",
+        "https://opencode.ai/docs/go/",
+        "presets/openai_compatible/tools/probe_go_tools.py --check tools --check effort --check image (2026-12-17)"
+      ]
+    },
+    {
+      "id": "qwen3.7-plus",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "qwen3.7-plus",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 65536
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "evidence": [
+        "https://opencode.ai/inference/go/v1/models",
+        "https://opencode.ai/docs/go/",
+        "presets/openai_compatible/tools/probe_go_tools.py --check tools --check effort --check image (2026-12-17)"
+      ]
+    },
+    {
+      "id": "longcat-2.5",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "longcat-2.5",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 262144
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "evidence": [
+        "https://opencode.ai/inference/go/v1/models",
+        "https://opencode.ai/docs/go/",
+        "presets/openai_compatible/tools/probe_go_tools.py --check tools --check effort --check image (2026-12-17)"
+      ]
+    },
+    {
+      "id": "hy4-flash",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "hy4-flash",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 65536
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "high",
+          "none"
+        ]
+      },
+      "evidence": [
+        "https://opencode.ai/inference/go/v1/models",
+        "https://opencode.ai/docs/go/",
+        "presets/openai_compatible/tools/probe_go_tools.py --check tools --check effort --check image (2026-12-17)"
+      ]
+    },
+    {
+      "id": "glm-5.4",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "glm-5.4",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 131072
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "high",
+          "low",
+          "max"
+        ]
+      },
+      "evidence": [
+        "https://opencode.ai/inference/go/v1/models",
+        "https://opencode.ai/docs/go/",
+        "presets/openai_compatible/tools/probe_go_tools.py --check tools --check effort --check image (2026-12-17)"
+      ]
+    },
+    {
+      "id": "deepseek-v4.1-flash-fast",
+      "state": "enabled",
+      "selection": "regular",
+      "upstream_model": "deepseek-v4.1-flash-fast",
+      "limits": {
+        "output_min": 1,
+        "output_default": 8000,
+        "output_max": 384000
+      },
+      "capabilities": {
+        "images": [
+          "image/jpeg",
+          "image/png"
+        ],
+        "tools": true,
+        "upstream_stream": true
+      },
+      "effort": {
+        "values": [
+          "high",
+          "low",
+          "max"
+        ]
+      },
+      "evidence": [
+        "https://opencode.ai/inference/go/v1/models",
+        "https://opencode.ai/docs/go/",
+        "presets/openai_compatible/tools/probe_go_tools.py --check tools --check effort --check image (2026-12-17)"
+      ]
+    }
+  ]
+}

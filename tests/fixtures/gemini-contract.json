@@ -1,0 +1,31 @@
+{
+  "flash": {
+    "candidates": [
+      {"content": {"parts": [{"text": "internal flash", "thought": true}, {"text": "flash answer"}]},
+       "finishReason": "STOP"}
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 6,
+      "candidatesTokenCount": 2,
+      "totalTokenCount": 8,
+      "thoughtsTokenCount": 0
+    }
+  },
+  "pro": {
+    "candidates": [
+      {"content": {"parts": [{"text": "internal pro", "thought": true}, {"text": "pro answer"}]},
+       "finishReason": "MAX_TOKENS"}
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 5,
+      "candidatesTokenCount": 3,
+      "totalTokenCount": 8,
+      "cachedContentTokenCount": 0
+    }
+  },
+  "empty": {
+    "candidates": [
+      {"content": {"parts": [{"text": "internal flash", "thought": true}]}, "finishReason": "MAX_TOKENS"}
+    ]
+  }
+}

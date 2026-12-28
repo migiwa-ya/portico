@@ -1,0 +1,41 @@
+{
+  "name": "openai_image",
+  "plugins": [
+    "presets.openai_image.codec"
+  ],
+  "lanes": [
+    {
+      "order": 5,
+      "id": "openai-image",
+      "definition": "presets/openai_image/definition.json",
+      "driver": "openai-image",
+      "shape": "op",
+      "operations": [
+        "image.generate",
+        "image.edit",
+        "image.budget"
+      ],
+      "operation_namespace": "image",
+      "binding": "openai-image.images",
+      "connector": "custom.openai",
+      "revision": 1
+    }
+  ],
+  "hooks": [
+    {
+      "name": "image",
+      "lane": "openai-image",
+      "deploy": "presets.openai_image.deploy",
+      "runtime": "presets.openai_image.runtime",
+      "files": [
+        "presets/openai_image/image_budget.py"
+      ]
+    }
+  ],
+  "files": [
+    "presets/openai_image/__init__.py",
+    "presets/openai_image/codec.py",
+    "presets/openai_image/image_budget.py",
+    "presets/openai_image/pricing.py"
+  ]
+}

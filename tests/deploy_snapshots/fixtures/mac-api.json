@@ -1,0 +1,110 @@
+{
+  "python": {
+    "version": "3.13.2",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "team_id": "EXAMPLE003",
+    "executable": "/Library/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python"
+  },
+  "root": "/Library/PorticoReview",
+  "label": "local.portico.mac",
+  "accounts": {
+    "anthropic-api": {
+      "uid": 437,
+      "user": "_portico_anthropic_api",
+      "binding": {
+        "kind": "file",
+        "name": "anthropic-api"
+      },
+      "prefix": "example-project",
+      "seats": {
+        "claude-fable-5-2": {
+          "state": "enabled",
+          "parameters": {}
+        },
+        "claude-opus-5-5": {
+          "state": "enabled",
+          "parameters": {}
+        },
+        "claude-sonnet-5-5": {
+          "state": "enabled",
+          "parameters": {}
+        },
+        "claude-haiku-5-5": {
+          "state": "enabled",
+          "parameters": {}
+        }
+      }
+    },
+    "gemini-api": {
+      "uid": 431,
+      "user": "_portico_gemini_api",
+      "binding": {
+        "kind": "file",
+        "name": "gemini-api"
+      },
+      "prefix": "example-project"
+    },
+    "openai-api": {
+      "uid": 436,
+      "user": "_portico_openai_api",
+      "binding": {
+        "kind": "file",
+        "name": "openai-api"
+      },
+      "prefix": "example-project",
+      "seats": {
+        "gpt-6.3-astra": {
+          "state": "enabled",
+          "parameters": {}
+        },
+        "gpt-6.2-sol": {
+          "state": "enabled",
+          "parameters": {}
+        },
+        "gpt-6.1-terra": {
+          "state": "enabled",
+          "parameters": {}
+        },
+        "gpt-6-luna": {
+          "state": "enabled",
+          "parameters": {}
+        }
+      }
+    },
+    "opencode-go-api": {
+      "uid": 432,
+      "user": "_portico_opencode_go_api",
+      "binding": {
+        "kind": "file",
+        "name": "opencode-go-api"
+      },
+      "prefix": "example-project"
+    }
+  },
+  "callers": {
+    "default": {
+      "uid": 501,
+      "gid": 20
+    }
+  },
+  "bridge_user": "_portico_bridge",
+  "caller_group": "portico_callers",
+  "caller_group_gid": 507,
+  "bridge_uid": 429,
+  "limits": {
+    "maximum_seconds": 60,
+    "response_limit": 131072,
+    "output_limit": 65536,
+    "image_limit": 4194304,
+    "body_limit": 33554432
+  },
+  "presets": {
+    "anthropic": {},
+    "colab": {},
+    "gemini": {},
+    "github": {},
+    "jev": {},
+    "openai_compatible": {},
+    "openai_image": {}
+  }
+}

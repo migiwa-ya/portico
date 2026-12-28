@@ -1,0 +1,398 @@
+{
+  "schema_version": 1,
+  "operations": {
+    "session.create": {
+      "summary": "Create a Colab session.",
+      "input": {
+        "client_request_id": {
+          "required": true,
+          "type": "string",
+          "description": "Client-generated UUID for an idempotent request."
+        },
+        "max_age_s": {
+          "required": false,
+          "type": "integer",
+          "description": "Session lifetime in seconds, bounded by the configured seat maximum.",
+          "minimum": 1
+        },
+        "idle_timeout_s": {
+          "required": false,
+          "type": "integer",
+          "description": "Idle lifetime in seconds, limited by the seat and requested session lifetime.",
+          "minimum": 1
+        }
+      },
+      "result": {
+        "session_id": "Portico session ID.",
+        "state": "Current lifecycle state.",
+        "created_at": "Creation timestamp.",
+        "expires_at": "Maximum-age deadline.",
+        "idle_expires_at": "Idle expiry or null."
+      },
+      "examples": [
+        {
+          "client_request_id": "00000000-0000-4000-8000-000000000001",
+          "max_age_s": 300,
+          "idle_timeout_s": 60
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "session_ledger_unavailable",
+        "rate_limited",
+        "capacity_unavailable",
+        "outcome_unknown"
+      ]
+    },
+    "session.status": {
+      "summary": "Inspect a Colab session.",
+      "input": {
+        "session_id": {
+          "required": true,
+          "type": "string",
+          "description": "Portico session ID from session.create."
+        }
+      },
+      "result": {
+        "session_id": "Portico session ID.",
+        "state": "Current lifecycle state.",
+        "created_at": "Creation timestamp.",
+        "expires_at": "Maximum-age deadline.",
+        "idle_expires_at": "Idle expiry or null.",
+        "last_active_at": "Last activity timestamp or null.",
+        "reason": "State reason or null.",
+        "runtime_seconds": "Elapsed run time.",
+        "estimated_compute_units": "Estimated usage or null.",
+        "reconcile_expires_at": "Reconciliation deadline when applicable.",
+        "next_check_at": "Next reconciliation check when applicable."
+      },
+      "examples": [
+        {
+          "session_id": "ptc-000000000000-00000000000000000000000000000000"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "session_ledger_unavailable",
+        "rate_limited"
+      ]
+    },
+    "session.list": {
+      "summary": "List Colab sessions.",
+      "input": {
+        "cursor": {
+          "required": false,
+          "type": "string",
+          "description": "Pagination cursor from the previous response.",
+          "max_length": 32
+        },
+        "limit": {
+          "required": false,
+          "type": "integer",
+          "description": "Page size, default 20.",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "result": {
+        "items": "Session summaries.",
+        "next_cursor": "Next page cursor or null."
+      },
+      "examples": [
+        {
+          "limit": 5,
+          "cursor": "00000000000000000000000000000000"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "session_ledger_unavailable",
+        "rate_limited"
+      ]
+    },
+    "session.delete": {
+      "summary": "Delete a Colab session.",
+      "input": {
+        "session_id": {
+          "required": true,
+          "type": "string",
+          "description": "Portico session ID from session.create."
+        }
+      },
+      "result": {
+        "session_id": "Portico session ID.",
+        "state": "deleting or deleted."
+      },
+      "examples": [
+        {
+          "session_id": "ptc-000000000000-00000000000000000000000000000000"
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "session_ledger_unavailable",
+        "rate_limited",
+        "cleanup_unconfirmed",
+        "outcome_unknown"
+      ]
+    },
+    "colab.exec": {
+      "summary": "Run Python in a Colab session and collect its output.",
+      "input": {
+        "session_id": {
+          "required": true,
+          "type": "string",
+          "description": "Portico session ID from session.create."
+        },
+        "code": {
+          "required": true,
+          "type": "string",
+          "description": "Python source to run.",
+          "max_bytes": 16384
+        },
+        "timeout_s": {
+          "required": false,
+          "type": "integer",
+          "description": "Execution timeout in seconds, default 30.",
+          "minimum": 1,
+          "maximum": 120
+        }
+      },
+      "result": {
+        "state": "ok or failed.",
+        "stdout": "Captured standard output.",
+        "stderr": "Captured standard error.",
+        "truncated": "Whether output was truncated."
+      },
+      "examples": [
+        {
+          "session_id": "ptc-000000000000-00000000000000000000000000000000",
+          "code": "print('hello')",
+          "timeout_s": 30
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "session_ledger_unavailable",
+        "rate_limited",
+        "outcome_unknown"
+      ]
+    },
+    "colab.job.start": {
+      "summary": "Start a background Python script in a Colab session.",
+      "input": {
+        "session_id": {
+          "required": true,
+          "type": "string",
+          "description": "Portico session ID from session.create."
+        },
+        "client_request_id": {
+          "required": true,
+          "type": "string",
+          "description": "Client-generated UUID for an idempotent request."
+        },
+        "script_path": {
+          "required": true,
+          "type": "string",
+          "description": "Relative .py path under content/.",
+          "max_bytes": 256
+        },
+        "args": {
+          "required": false,
+          "type": "array",
+          "description": "String arguments, at most 4096 total UTF-8 bytes.",
+          "max_items": 32,
+          "max_bytes": 4096
+        }
+      },
+      "result": {
+        "job_id": "Job UUID.",
+        "state": "running."
+      },
+      "examples": [
+        {
+          "session_id": "ptc-000000000000-00000000000000000000000000000000",
+          "client_request_id": "00000000-0000-4000-8000-000000000001",
+          "script_path": "content/demo.py",
+          "args": [
+            "hello"
+          ]
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "session_ledger_unavailable",
+        "rate_limited",
+        "outcome_unknown"
+      ]
+    },
+    "colab.job.status": {
+      "summary": "Read a Colab job's status and a chunk of its log.",
+      "input": {
+        "session_id": {
+          "required": true,
+          "type": "string",
+          "description": "Portico session ID from session.create."
+        },
+        "job_id": {
+          "required": true,
+          "type": "string",
+          "description": "Job UUID from colab.job.start."
+        },
+        "log_offset": {
+          "required": false,
+          "type": "integer",
+          "description": "Byte offset into the job log.",
+          "minimum": 0,
+          "maximum": 67108864
+        }
+      },
+      "result": {
+        "state": "running, exited or lost.",
+        "exit_code": "Exit code or null.",
+        "log_base64": "Base64 log chunk.",
+        "next_offset": "Next log byte offset.",
+        "eof": "Whether the log ended.",
+        "log_truncated": "Whether the log was capped.",
+        "lost_reason": "Reason for a lost job or null."
+      },
+      "examples": [
+        {
+          "session_id": "ptc-000000000000-00000000000000000000000000000000",
+          "job_id": "00000000-0000-4000-8000-000000000001",
+          "log_offset": 0
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "session_ledger_unavailable",
+        "rate_limited"
+      ]
+    },
+    "colab.upload": {
+      "summary": "Upload a file block to a Colab session.",
+      "input": {
+        "session_id": {
+          "required": true,
+          "type": "string",
+          "description": "Portico session ID from session.create."
+        },
+        "path": {
+          "required": true,
+          "type": "string",
+          "description": "Relative path under content/ in the session.",
+          "max_bytes": 256
+        },
+        "transfer_id": {
+          "required": true,
+          "type": "string",
+          "description": "Client-generated UUID for an idempotent request."
+        },
+        "index": {
+          "required": true,
+          "type": "integer",
+          "description": "One-based block index.",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "final": {
+          "required": true,
+          "type": "boolean",
+          "description": "Whether this is the final block."
+        },
+        "data_base64": {
+          "required": true,
+          "type": "string",
+          "description": "Canonical Base64 data.",
+          "max_decoded_bytes": 8388608
+        }
+      },
+      "result": {
+        "next_index": "Next block index.",
+        "bytes_received": "Total bytes received.",
+        "complete": "Whether the upload completed."
+      },
+      "examples": [
+        {
+          "session_id": "ptc-000000000000-00000000000000000000000000000000",
+          "path": "content/demo.txt",
+          "transfer_id": "00000000-0000-4000-8000-000000000001",
+          "index": 1,
+          "final": true,
+          "data_base64": "aGVsbG8="
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "session_ledger_unavailable",
+        "rate_limited",
+        "outcome_unknown"
+      ]
+    },
+    "colab.download": {
+      "summary": "Download a file block from a Colab session.",
+      "input": {
+        "session_id": {
+          "required": true,
+          "type": "string",
+          "description": "Portico session ID from session.create."
+        },
+        "path": {
+          "required": true,
+          "type": "string",
+          "description": "Relative path under content/ in the session.",
+          "max_bytes": 256
+        },
+        "offset": {
+          "required": true,
+          "type": "integer",
+          "description": "File byte offset.",
+          "minimum": 0,
+          "maximum": 1073741824
+        },
+        "length": {
+          "required": true,
+          "type": "integer",
+          "description": "Maximum bytes to read.",
+          "minimum": 1,
+          "maximum": 8388608
+        }
+      },
+      "result": {
+        "data_base64": "Base64 file data.",
+        "next_offset": "Next byte offset.",
+        "total_bytes": "File size.",
+        "eof": "Whether the file ended."
+      },
+      "examples": [
+        {
+          "session_id": "ptc-000000000000-00000000000000000000000000000000",
+          "path": "content/demo.txt",
+          "offset": 0,
+          "length": 32
+        }
+      ],
+      "errors": [
+        "not_found_or_forbidden",
+        "invalid_state",
+        "session_ledger_unavailable",
+        "rate_limited"
+      ]
+    }
+  },
+  "public_settings": [
+    "sessions.max_active",
+    "sessions.seats.$model.max_age_s",
+    "sessions.seats.$model.idle_timeout_s",
+    "sessions.seats.$model.keepalive_interval_s",
+    "sessions.seats.$model.create_enabled"
+  ]
+}

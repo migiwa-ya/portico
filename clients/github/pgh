@@ -1,0 +1,523 @@
+#!/usr/bin/env python3
+"""Send a typed GitHub request to the installed Portico CLI."""
+
+import argparse
+from base64 import b64encode
+from datetime import datetime, timedelta, timezone
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+DEFAULT_PORTICO = "/Library/Portico/portico" if sys.platform == "darwin" else "/usr/local/lib/portico-main/portico"
+
+
+OPERATIONS = {
+    "tag.create": ("tag", "sha!"),
+    "branch.delete": ("branch", ""),
+    "repo.get": ("", ""),
+    "ref.get": ("branch", ""),
+    "issue.list": ("", "state labels page per_page"),
+    "issue.get": ("number", ""),
+    "issue.comments": ("number", "page per_page"),
+    "issue.create": ("", "title! body_file labels"),
+    "issue.update": ("number", "title body_file labels state state_reason"),
+    "issue.comment": ("number", "body_file!"),
+    "pr.list": ("", "state head base page per_page"),
+    "pr.get": ("number", ""),
+    "pr.checks": ("number", ""),
+    "pr.create": ("", "title! head! base! body_file draft"),
+    "pr.update": ("number", "title body_file state base"),
+    "pr.ready": ("number", ""),
+    "pr.merge": ("number", "sha method delete_branch skip_checks"),
+    "checks.get": ("ref", ""),
+    "run.list": ("", "head_sha branch status event page per_page"),
+    "run.jobs": ("run_id", "filter"),
+    "run.log": ("job_id", "tail_lines"),
+    "content.get": ("path", "ref"),
+}
+RUN_OPERATIONS = {"run.list": "actions.runs", "run.jobs": "actions.jobs", "run.log": "actions.job_logs"}
+CHECK_BUCKETS = {
+    "success": "pass",
+    "failure": "fail", "error": "fail", "timed_out": "fail", "startup_failure": "fail",
+    "action_required": "fail", "stale": "fail",
+    "cancelled": "cancel",
+    "skipped": "skipping", "neutral": "skipping",
+}
+
+
+def parser():
+    root = argparse.ArgumentParser(description=__doc__)
+    root.add_argument("--seat", default=os.environ.get("PGH_SEAT"))
+    root.add_argument("--portico", default=os.environ.get("PGH_PORTICO", DEFAULT_PORTICO),
+                      help="Portico CLI command (default: %(default)s)")
+    root.add_argument("--json", action="store_true", help="print the JSON envelope (an array for pr checks)")
+    groups = root.add_subparsers(dest="group", required=True)
+    push = groups.add_parser("push")
+    push.add_argument("repository", metavar="OWNER/REPO")
+    push.add_argument("branch")
+    push.add_argument("--base", action="append", default=[], metavar="REF",
+                      help="additional local ref or SHA whose history is already on the remote")
+    push.set_defaults(operation="push")
+    commands = {}
+    for operation, (positional, options) in OPERATIONS.items():
+        group, verb = operation.split(".")
+        if group not in commands:
+            commands[group] = groups.add_parser(group).add_subparsers(dest="verb", required=True)
+        command = commands[group].add_parser(verb)
+        command.add_argument("repository", metavar="OWNER/REPO")
+        command.set_defaults(operation=operation)
+        if positional:
+            command.add_argument(positional, type=int if positional in ("number", "run_id", "job_id") else str)
+        for spec in options.split():
+            field = spec.rstrip("!")
+            flags = {"required": spec.endswith("!"), "default": argparse.SUPPRESS}
+            if field in ("page", "per_page", "tail_lines"):
+                flags["type"] = int
+            if field == "labels":
+                flags["action"] = "append"
+            if field in ("draft", "delete_branch", "skip_checks"):
+                flags["action"] = "store_true"
+            if field == "method":
+                flags["default"] = "merge"
+                flags["choices"] = ("merge", "squash", "rebase")
+            if field == "filter":
+                flags["choices"] = ("latest", "all")
+            name = {"labels": "label", "head_sha": "sha", "tail_lines": "tail"}.get(field, field.replace("_", "-"))
+            if field == "body_file":
+                flags["help"] = "UTF-8 body from a file or - for stdin"
+            command.add_argument("--" + name, dest=field, **flags)
+    return root
+
+
+ERROR_MESSAGES = {
+    "checks_not_passed": "These checks have not passed.",
+    "checks_unavailable": "Could not read the complete list of checks.",
+    "repository_not_allowed": "The repository is outside this seat's scope.",
+    "head_mismatch": "The branch tip differs from the expected state. Read the remote ref before retrying.",
+    "ref_mismatch": "GitHub returned an unexpected ref.",
+    "parent_not_found": "A parent commit is missing from the remote repository.",
+    "default_branch_delete": "The default branch cannot be deleted.",
+    "default_branch_push_disabled": "This seat does not allow pushes to the default branch.",
+    "default_branch_create": "The default branch cannot be created by push.",
+    "release_tag_disabled": "This seat does not allow release tags.",
+    "tag_not_default_head": "Check the default branch name and the SHA at the tip of the default branch.",
+    "tag_exists": "The release tag already exists.",
+    "pr_still_draft": "The pull request is still a draft.",
+    "pr_identity_mismatch": "The pull request identity differs from what was expected.",
+    "issue_is_pull_request": "The issue is a pull request.",
+    "pr_head_repository_mismatch": "The pull request head is in a different repository.",
+    "pr_head_invalid": "The pull request has an invalid head branch.",
+    "log_host_not_allowed": "GitHub returned an unapproved job log host.",
+    "upstream_rejected": "GitHub rejected the operation. Read the current state before retrying.",
+}
+
+
+def short_result(reply, inputs):
+    if "result" not in reply:
+        code = reply.get("error_code") or "upstream_failure"
+        print(code, file=sys.stderr)
+        details = reply.get("error_details")
+        reason = details.get("reason") if isinstance(details, dict) else None
+        if reason == "branch_not_allowed":
+            branch = inputs.get("branch") or inputs.get("head")
+            message = f'branch {json.dumps(branch, ensure_ascii=False)} is not allowed' if branch else (
+                "The branch is outside this seat's scope")
+            prefixes = details.get("allowed_prefixes")
+            if isinstance(prefixes, list):
+                message += "; allowed prefixes: " + (", ".join(prefixes) if prefixes else "(none)")
+            print(message, file=sys.stderr)
+        elif reason == "checks_not_passed":
+            print(ERROR_MESSAGES[reason], file=sys.stderr)
+            for check in details.get("checks", []):
+                print(json.dumps(check, ensure_ascii=False), file=sys.stderr)
+        elif reason == "log_host_not_allowed":
+            print(ERROR_MESSAGES[reason], file=sys.stderr)
+            if isinstance(details.get("host"), str):
+                print(json.dumps(details["host"]), file=sys.stderr)
+        elif isinstance(reason, str):
+            print(ERROR_MESSAGES.get(reason, json.dumps(reason, ensure_ascii=False)), file=sys.stderr)
+        elif code == "outcome_unknown":
+            print("Read the current state before retrying.", file=sys.stderr)
+        return
+    result = reply["result"]
+    if "log" in result:
+        sys.stdout.write(result["log"])
+        if result["truncated"]:
+            print("Job log was truncated.", file=sys.stderr)
+        return
+    if "branch" in result or "tag" in result:
+        print(json.dumps(result, ensure_ascii=False))
+        return
+    for key, value in result.items():
+        if key == "head_branch":
+            if value is not None:
+                outcome = "deleted" if value["deleted"] else f'not deleted ({value["reason"]})'
+                print(f'head branch {value["ref"]} {outcome}')
+            continue
+        if key == "check_runs_available":
+            continue
+        if key == "check_runs" and value is None:
+            print("Cannot read check-runs (PAT lacks Checks permission)")
+            continue
+        if key == "truncated":
+            if value:
+                print("More results were available.")
+            continue
+        if key == "total_count":
+            print(f"{key} {value}")
+            continue
+        rows = value if isinstance(value, list) else [value]
+        if not rows:
+            print(f"{key} (0)")
+        for item in rows:
+            if key == "file":
+                print(json.dumps(item, ensure_ascii=False))
+                continue
+            summary = {name: item[name] for name in (
+                "number", "id", "title", "name", "full_name", "default_branch", "ref",
+                "sha", "object", "state", "merged_at", "status", "conclusion", "context",
+                "filename", "merged", "html_url") if name in item}
+            if key == "jobs":
+                failed = [step["name"] for step in item["steps"]
+                          if CHECK_BUCKETS.get(step["conclusion"]) == "fail"]
+                if failed:
+                    summary["failed_steps"] = failed
+            print(f"{key} {json.dumps(summary or item, ensure_ascii=False)}")
+
+
+SHA = re.compile(r"[0-9a-f]{40}")
+BRANCH = re.compile(r"[A-Za-z0-9_./-]{1,255}")
+BLOB_BYTES = 2 * 1024 * 1024
+PUSH_BYTES = 4 * 1024 * 1024
+
+
+class LocalError(Exception):
+    pass
+
+
+def git(*args, allow_failure=False, data=None):
+    env = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+    completed = subprocess.run(["git", "--no-lazy-fetch", *args], env=env, input=data, capture_output=True)
+    if completed.returncode and not (allow_failure and completed.returncode == 1):
+        raise LocalError("Could not read objects from local git.")
+    return completed
+
+
+def identity(raw):
+    person, stamp, offset = raw.rsplit(b" ", 2)
+    name, email = person.rsplit(b" <", 1)
+    if not email.endswith(b">") or not re.fullmatch(rb"[+-][0-9]{4}", offset):
+        raise ValueError("invalid Git identity")
+    sign = -1 if offset.startswith(b"-") else 1
+    zone = timezone(sign * timedelta(hours=int(offset[1:3]), minutes=int(offset[3:])))
+    date = datetime.fromtimestamp(int(stamp), zone)
+    return {"name": name.decode(), "email": email[:-1].decode(), "date": date.isoformat()}
+
+
+def commit_data(sha):
+    if int(git("cat-file", "-s", sha).stdout) > 73728:
+        raise LocalError("Commit exceeds the push input limits.")
+    raw = git("cat-file", "commit", sha).stdout
+    headers, separator, message = raw.partition(b"\n\n")
+    commit = {"sha": sha, "parents": [], "message": message.decode()}
+    for line in headers.split(b"\n"):
+        key, _, value = line.partition(b" ")
+        if key in (b"gpgsig", b"gpgsig-sha256", b"encoding"):
+            raise LocalError("Signed commits and commits with an encoding header cannot be pushed.")
+        if key == b"parent":
+            commit["parents"].append(value.decode("ascii"))
+        elif key in (b"author", b"committer"):
+            commit[key.decode("ascii")] = identity(value)
+        elif key == b"tree":
+            commit["tree"] = value.decode("ascii")
+        else:
+            raise LocalError("Commit has an unsupported header.")
+    if not separator or not {"tree", "author", "committer"} <= commit.keys():
+        raise ValueError("incomplete commit")
+    return commit
+
+
+def resolve_base(ref):
+    resolved = git("rev-parse", "--verify", "--quiet", "--end-of-options",
+                   ref + "^{commit}", allow_failure=True)
+    if resolved.returncode:
+        raise LocalError("Base commit is missing locally. Fetch it first and check the ref.")
+    return resolved.stdout.decode().strip()
+
+
+def push_data(branch, expected, default_tip, bases):
+    tip = git("rev-parse", "--verify", "--end-of-options", "refs/heads/" + branch + "^{commit}").stdout.decode().strip()
+    if not SHA.fullmatch(tip):
+        raise LocalError("Push requires a SHA-1 git repository.")
+    remote_tips = dict.fromkeys(sha for sha in (expected, default_tip) if sha is not None)
+    for sha in remote_tips:
+        check = git("cat-file", "--batch-check=%(objecttype)", data=(sha + "\n").encode())
+        if check.stdout != b"commit\n":
+            raise LocalError("Remote tip is missing locally. Fetch it first.")
+    if expected is not None:
+        if git("merge-base", "--is-ancestor", expected, tip, allow_failure=True).returncode:
+            raise LocalError("Push would not be a fast-forward.")
+    remote_tips.update(dict.fromkeys(resolve_base(ref) for ref in bases))
+    if expected == tip:
+        return {"tip": tip, "commits": [], "trees": [], "blobs": []}
+    if git("rev-parse", "--is-shallow-repository").stdout.strip() == b"true":
+        raise LocalError("Fetch the full history before pushing from a shallow repository.")
+    revisions = "".join(sha + "\n" for sha in (tip, *("^" + sha for sha in remote_tips))).encode()
+    shas = git("rev-list", "--topo-order", "--reverse", "--max-count=21", "--stdin",
+               data=revisions).stdout.decode().splitlines()
+    if not shas:
+        raise LocalError("Push requires at least one commit outside the remote history.")
+    if len(shas) > 20:
+        raise LocalError("Push exceeds 20 commits.")
+    commits = [commit_data(sha) for sha in shas]
+    remote = set()
+    if remote_tips:
+        tips = "".join(sha + "\n" for sha in remote_tips).encode()
+        remote = set(git("rev-list", "--objects", "--no-object-names", "--stdin",
+                         data=tips).stdout.decode().splitlines())
+    trees = {}
+    blobs = {}
+    visited = set()
+    blob_bytes = tree_entries = 0
+
+    def visit(root):
+        nonlocal blob_bytes, tree_entries
+        # ls-tree -r shows gitlinks even inside an already-uploaded subtree.
+        for row in git("ls-tree", "-r", "-z", root).stdout.split(b"\0"):
+            if row.startswith(b"160000 "):
+                raise LocalError("Commits containing submodules cannot be pushed.")
+        stack = [(root, None)]
+        while stack:
+            sha, entries = stack.pop()
+            if entries is not None:
+                trees[sha] = {"sha": sha, "entries": entries}
+                continue
+            if sha in visited or sha in remote:
+                continue
+            visited.add(sha)
+            if len(visited) > 32:
+                raise LocalError("Push exceeds 32 trees.")
+            entries = []
+            stack.append((sha, entries))
+            for row in git("ls-tree", "-z", sha).stdout.split(b"\0"):
+                if not row:
+                    continue
+                meta, path = row.split(b"\t", 1)
+                mode, kind, child = meta.decode("ascii").split()
+                entries.append({"path": path.decode(), "mode": mode, "type": kind, "sha": child})
+                tree_entries += 1
+                if tree_entries > 1024:
+                    raise LocalError("Push exceeds 1024 tree entries.")
+                if kind == "tree":
+                    stack.append((child, None))
+                elif child not in remote and child not in blobs:
+                    if len(blobs) == 64:
+                        raise LocalError("Push exceeds 64 blobs.")
+                    blob_bytes += int(git("cat-file", "-s", child).stdout)
+                    if blob_bytes > BLOB_BYTES:
+                        raise LocalError("Push exceeds 2 MiB of blob content.")
+                    content = git("cat-file", "blob", child).stdout
+                    blobs[child] = {"sha": child, "content": b64encode(content).decode("ascii")}
+
+    for root in dict.fromkeys(commit["tree"] for commit in commits):
+        visit(root)
+    return {"tip": tip, "commits": commits, "trees": list(trees.values()), "blobs": list(blobs.values())}
+
+
+def exchange(executable, seat, operation, inputs):
+    request = {"operation": "github." + operation, "model": seat, "input": inputs}
+    body = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    completed = subprocess.run(executable, input=body, stdout=subprocess.PIPE, check=False)
+    reply = json.loads(completed.stdout)
+    if type(reply) is not dict:
+        raise ValueError()
+    return completed.returncode, reply
+
+
+class RemoteError(Exception):
+    def __init__(self, reply):
+        self.reply = reply
+
+
+def pr_checks(executable, seat, inputs):
+    def read(operation, request):
+        status, reply = exchange(executable, seat, operation, request)
+        if status or "result" not in reply:
+            raise RemoteError(reply)
+        return reply["result"]
+
+    repository = {key: inputs[key] for key in ("owner", "repo")}
+    sha = read("pr.get", inputs)["pull_request"]["head"]["sha"]
+    checks = read("checks.get", dict(repository, ref=sha))
+    actions = read("actions.runs", dict(repository, head_sha=sha))
+    truncated = checks["truncated"] or actions["truncated"]
+    rows = [{"name": status["context"], "bucket": CHECK_BUCKETS.get(status["state"], "pending"),
+             "state": status["state"], "link": status["target_url"], "workflow": ""}
+            for status in checks["statuses"]]
+
+    def newer(run, previous):
+        if run["id"] == previous["id"]:
+            return (run["run_attempt"] or 1) > (previous["run_attempt"] or 1)
+        return (run["created_at"], run["id"]) > (previous["created_at"], previous["id"])
+
+    latest = {}
+    for run in actions["runs"]:
+        key = run["name"] if run["name"] is not None else run["workflow_id"]
+        if key not in latest or newer(run, latest[key]):
+            latest[key] = run
+    for run in latest.values():
+        page = read("actions.jobs", dict(repository, run_id=run["id"], filter="latest"))
+        truncated |= page["truncated"]
+        if not page["jobs"]:
+            completed = run["status"] == "completed"
+            conclusion = run["conclusion"] if completed else None
+            rows.append({"name": run["name"] or str(run["workflow_id"]),
+                         "bucket": CHECK_BUCKETS.get(conclusion, "pending"),
+                         "state": conclusion if completed else run["status"], "link": run["html_url"],
+                         "workflow": run["name"]})
+            continue
+        for job in page["jobs"]:
+            conclusion = job["conclusion"] if job["status"] == "completed" else None
+            rows.append({"name": job["name"], "bucket": CHECK_BUCKETS.get(conclusion, "pending"),
+                         "state": conclusion or job["status"], "link": job["html_url"],
+                         "workflow": run["name"] or ""})
+    return rows, truncated
+
+
+def ref_sha(reply, branch):
+    ref = reply["result"]["ref"]
+    sha = ref["object"]["sha"].lower()
+    if ref["ref"] != "refs/heads/" + branch or not SHA.fullmatch(sha):
+        raise ValueError()
+    return sha
+
+
+def write_branch(executable, seat, operation, inputs, bases):
+    branch = inputs["branch"]
+    if not BRANCH.fullmatch(branch):
+        raise LocalError("Invalid branch name.")
+    status, reply = exchange(executable, seat, "ref.get", inputs)
+    if status == 0 and "result" in reply:
+        sha = ref_sha(reply, branch)
+    elif operation == "push" and reply.get("error_code") == "not_found_or_forbidden":
+        sha = None
+    else:
+        return status, reply
+    if operation == "branch.delete":
+        return exchange(executable, seat, operation, dict(inputs, sha=sha))
+    repository = {key: inputs[key] for key in ("owner", "repo")}
+    status, reply = exchange(executable, seat, "repo.get", repository)
+    if status or "result" not in reply:
+        return status, reply
+    default = reply["result"]["repository"]["default_branch"]
+    default_tip = sha
+    if default != branch or sha is None:
+        status, reply = exchange(executable, seat, "ref.get", dict(repository, branch=default))
+        if status or "result" not in reply:
+            return status, reply
+        default_tip = ref_sha(reply, default)
+    inputs = dict(inputs, expected=sha, **push_data(branch, sha, default_tip, bases))
+    tip = inputs["tip"]
+    if sha == tip:
+        return 0, {"result": {"branch": branch, "sha": tip, "created": False, "commits": 0, "blobs": 0},
+                   "usage": {}}
+    if len(json.dumps(inputs, ensure_ascii=False, separators=(",", ":")).encode()) > PUSH_BYTES:
+        raise LocalError("Push exceeds the 4 MiB JSON input limit.")
+    status, reply = exchange(executable, seat, operation, inputs)
+    if "result" in reply and reply["result"].get("sha") != tip:
+        raise LocalError("Portico returned an unexpected push SHA. Read the remote ref before retrying.")
+    return status, reply
+
+
+def main(argv=None):
+    cli = parser()
+    args = vars(cli.parse_args(argv))
+    if not args["seat"] or not args["portico"]:
+        cli.error("set --seat and --portico or PGH_SEAT and PGH_PORTICO")
+    owner, separator, repo = args.pop("repository").partition("/")
+    if not separator or not owner or not repo or "/" in repo:
+        cli.error("expected OWNER/REPO")
+    operation = args.pop("operation")
+    if operation == "run.log":
+        if not 1 <= args["job_id"] < 2**63:
+            cli.error("JOB_ID must be between 1 and 9223372036854775807")
+        if not 1 <= args.get("tail_lines", 200) <= 2000:
+            cli.error("--tail must be between 1 and 2000")
+    seat = args.pop("seat")
+    print_json = args.pop("json")
+    if not print_json:
+        sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        executable = shlex.split(args.pop("portico"))
+        if not executable:
+            raise ValueError()
+        del args["group"]
+        args.pop("verb", None)
+        if "body_file" in args:
+            path = args.pop("body_file")
+            if path == "-":
+                body = sys.stdin.buffer.read(16385)
+            else:
+                with open(path, "rb") as file:
+                    body = file.read(16385)
+            if len(body) > 16384:
+                cli.error("body exceeds 16384 UTF-8 bytes")
+            args["body"] = body.decode("utf-8")
+        bases = args.pop("base", []) if operation == "push" else []
+        inputs = {"owner": owner, "repo": repo, **args}
+        if operation == "pr.checks":
+            rows, truncated = pr_checks(executable, seat, inputs)
+        elif operation == "pr.merge" and "sha" not in inputs:
+            lookup = {key: inputs[key] for key in ("owner", "repo", "number")}
+            status, reply = exchange(executable, seat, "pr.get", lookup)
+            if status == 0 and "result" in reply:
+                sha = reply["result"]["pull_request"]["head"]["sha"]
+                status, reply = exchange(executable, seat, operation, dict(inputs, sha=sha))
+        elif operation == "pr.ready":
+            status, reply = exchange(executable, seat, "pr.get", inputs)
+            if status == 0 and "result" in reply:
+                node_id = reply["result"]["pull_request"]["node_id"]
+                status, reply = exchange(executable, seat, operation, dict(inputs, node_id=node_id))
+        elif operation == "tag.create":
+            status, reply = exchange(executable, seat, "repo.get", {"owner": owner, "repo": repo})
+            if status == 0 and "result" in reply:
+                branch = reply["result"]["repository"]["default_branch"]
+                status, reply = exchange(executable, seat, operation, dict(inputs, branch=branch))
+        elif operation in {"push", "branch.delete"}:
+            status, reply = write_branch(executable, seat, operation, inputs, bases)
+        else:
+            status, reply = exchange(executable, seat, RUN_OPERATIONS.get(operation, operation), inputs)
+    except RemoteError as error:
+        return print_reply(1, error.reply, inputs, print_json)
+    except LocalError as error:
+        print(error, file=sys.stderr)
+        return 1
+    except (OSError, ValueError, KeyError, AttributeError, TypeError, OverflowError):
+        print("Could not read input or exchange JSON with Portico.", file=sys.stderr)
+        return 1
+    if operation == "pr.checks":
+        if print_json or not rows:
+            print(json.dumps(rows, ensure_ascii=print_json))
+        else:
+            for row in rows:
+                print(json.dumps(row, ensure_ascii=False))
+        if truncated:
+            print("Check results were truncated.", file=sys.stderr)
+            return 2
+        return 0
+    return print_reply(status, reply, inputs, print_json)
+
+
+def print_reply(status, reply, inputs, print_json):
+    if print_json:
+        print(json.dumps(reply, ensure_ascii=True))
+    else:
+        short_result(reply, inputs)
+    return 0 if status == 0 and "result" in reply else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

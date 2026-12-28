@@ -1,0 +1,102 @@
+{
+  "id": "github-repo-ops",
+  "driver": "github",
+  "shape": "op",
+  "operations": [
+    "github.repo.get",
+    "github.ref.get",
+    "github.issue.list",
+    "github.issue.get",
+    "github.issue.comments",
+    "github.issue.create",
+    "github.issue.update",
+    "github.issue.comment",
+    "github.pr.list",
+    "github.pr.get",
+    "github.pr.create",
+    "github.pr.update",
+    "github.pr.ready",
+    "github.pr.merge",
+    "github.checks.get",
+    "github.actions.runs",
+    "github.actions.jobs",
+    "github.actions.job_logs",
+    "github.content.get",
+    "github.push",
+    "github.branch.delete",
+    "github.tag.create",
+    "github.git.advertise",
+    "github.git.upload_pack"
+  ],
+  "schema_version": 1,
+  "endpoint": "https://api.github.com/",
+  "credential": {
+    "binding": "github.api",
+    "kind": "bearer"
+  },
+  "headers": {
+    "accept": "application/vnd.github+json",
+    "x-github-api-version": "2022-11-28"
+  },
+  "input_bytes": {
+    "repo.get": 2048,
+    "ref.get": 2048,
+    "issue.list": 2048,
+    "issue.get": 2048,
+    "issue.comments": 2048,
+    "issue.create": 36864,
+    "issue.update": 36864,
+    "issue.comment": 36864,
+    "pr.list": 2048,
+    "pr.get": 2048,
+    "pr.create": 36864,
+    "pr.update": 36864,
+    "pr.ready": 2048,
+    "pr.merge": 2048,
+    "checks.get": 2048,
+    "actions.runs": 2048,
+    "actions.jobs": 2048,
+    "actions.job_logs": 2048,
+    "content.get": 2048,
+    "push": 4194304,
+    "branch.delete": 2048,
+    "tag.create": 2048,
+    "git.advertise": 2048,
+    "git.upload_pack": 5595136
+  },
+  "seats": [
+    {
+      "id": "github-repo-ops",
+      "upstream_model": "github-repo-ops",
+      "selection": "explicit-only",
+      "state": "pending-verification"
+    }
+  ],
+  "push_limits": {
+    "blobs": 64,
+    "blob_bytes": 2097152,
+    "trees": 32,
+    "tree_entries": 1024,
+    "commits": 20,
+    "parents": 32
+  },
+  "job_log_hosts": {
+    "azure_suffix": "blob.core.windows.net",
+    "azure_label": "productionresultssa[0-9]+",
+    "github_suffix": "actions.githubusercontent.com"
+  },
+  "smart_http": {
+    "endpoint": "https://github.com/",
+    "basic_username": "x-access-token",
+    "limits": {
+      "git.advertise": {
+        "response_bytes": 65536,
+        "result_bytes": 90112
+      },
+      "git.upload_pack": {
+        "response_bytes": 67108864,
+        "result_bytes": 90177536
+      }
+    }
+  }
+}

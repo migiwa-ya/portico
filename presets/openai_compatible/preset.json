@@ -1,0 +1,38 @@
+{
+  "name": "openai_compatible",
+  "plugins": [
+    "presets.openai_compatible.driver"
+  ],
+  "lanes": [
+    {
+      "order": 0,
+      "id": "opencode-go-api",
+      "definition": "presets/openai_compatible/lanes/opencode-go-api/definition.json",
+      "driver": "openai-compatible",
+      "shape": "chat",
+      "operation": "chat.generate",
+      "binding": "go.generate",
+      "connector": "custom.opencode",
+      "revision": 1
+    },
+    {
+      "order": 3,
+      "id": "openai-api",
+      "definition": "presets/openai_compatible/lanes/openai-api/definition.json",
+      "driver": "openai-compatible",
+      "shape": "chat",
+      "operation": "chat.generate",
+      "binding": "openai.generate",
+      "connector": "custom.openai",
+      "revision": 1
+    }
+  ],
+  "files": [
+    "presets/openai_compatible/__init__.py",
+    "presets/openai_compatible/adapter.py",
+    "presets/openai_compatible/codec.py",
+    "presets/openai_compatible/driver.py",
+    "presets/openai_compatible/planning.py",
+    "presets/openai_compatible/responses.py"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "openai-image",
+  "shape": "op",
+  "operations": ["image.generate", "image.edit", "image.budget"],
+  "driver": "openai-image",
+  "endpoint": "https://api.openai.com/v1/images/generations",
+  "credential": {"binding": "openai-image.images", "kind": "bearer"},
+  "seats": [{
+    "id": "openai-image",
+    "upstream_model": "gpt-image-2.6-sunburst",
+    "state": "pending-verification",
+    "selection": "explicit-only"
+  }]
+}

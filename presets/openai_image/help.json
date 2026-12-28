@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "operations": {
+    "image.generate": {
+      "summary": "Generate PNG images from a prompt.",
+      "input": {
+        "prompt": {
+          "required": true,
+          "type": "string",
+          "description": "Text describing the requested image or edit.",
+          "max_bytes": 8192
+        },
+        "size": {
+          "required": true,
+          "type": "string",
+          "description": "Positive dimensions formatted WIDTHxHEIGHT, up to five digits each. The deployed pricing table can narrow supported values."
+        },
+        "quality": {
+          "required": true,
+          "type": "string",
+          "description": "low, medium, high or auto. The deployed pricing table can narrow supported values."
+        },
+        "n": {
+          "required": false,
+          "type": "integer",
+          "description": "Number of images. Defaults to 1 and cannot exceed the seat's max_n.",
+          "minimum": 1
+        },
+        "background": {
+          "required": false,
+          "type": "string",
+          "description": "auto, opaque or transparent."
+        },
+        "output_format": {
+          "required": false,
+          "type": "string",
+          "description": "Only png is accepted."
+        }
+      },
+      "result": {
+        "images": "PNG images with MIME type, base64 data and optional revised prompt."
+      },
+      "examples": [
+        {
+          "prompt": "A blue circle on a white background.",
+          "size": "1024x1024",
+          "quality": "low",
+          "n": 1,
+          "background": "auto",
+          "output_format": "png"
+        }
+      ],
+      "errors": [
+        "budget_exhausted",
+        "budget_unconfigured",
+        "budget_ledger_unavailable",
+        "rate_limited",
+        "outcome_unknown"
+      ]
+    },
+    "image.edit": {
+      "summary": "Edit one or two reference PNG images.",
+      "input": {
+        "prompt": {
+          "required": true,
+          "type": "string",
+          "description": "Text describing the requested image or edit.",
+          "max_bytes": 8192
+        },
+        "size": {
+          "required": true,
+          "type": "string",
+          "description": "Positive dimensions formatted WIDTHxHEIGHT, up to five digits each. The deployed pricing table can narrow supported values."
+        },
+        "quality": {
+          "required": true,
+          "type": "string",
+          "description": "low, medium, high or auto. The deployed pricing table can narrow supported values."
+        },
+        "n": {
+          "required": false,
+          "type": "integer",
+          "description": "Number of images. Defaults to 1 and cannot exceed the seat's max_n.",
+          "minimum": 1
+        },
+        "background": {
+          "required": false,
+          "type": "string",
+          "description": "auto, opaque or transparent."
+        },
+        "output_format": {
+          "required": false,
+          "type": "string",
+          "description": "Only png is accepted."
+        },
+        "images": {
+          "required": true,
+          "type": "array",
+          "description": "Reference objects with mime_type=image/png and b64. Each side is at most 4096 pixels.",
+          "min_items": 1,
+          "max_items": 2,
+          "max_decoded_bytes": 8388608
+        }
+      },
+      "result": {
+        "images": "PNG images with MIME type, base64 data and optional revised prompt."
+      },
+      "examples": [
+        {
+          "prompt": "A blue circle on a white background.",
+          "size": "1024x1024",
+          "quality": "low",
+          "n": 1,
+          "background": "auto",
+          "output_format": "png",
+          "images": [
+            {
+              "mime_type": "image/png",
+              "b64": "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AWr5BUphpAxQyy9QCiNlgFp+gVIYKQPU8guUwkgZoJZfoBRGygC1/AKlMFIGqOUXKIWRMkAtv0ApjJQBavkFSmGkDFDLL1AKI2WAWn6BUhgpA9TyC5TCSBmgll+gFEbKALX8AqUwUgao5RcohZEyQC2/QCmMlAFq+QVKYaQMUMsvUAojZYBafoFSGCkD1PILlMJIGaCWX6AURsoAtfwCpTBSBqjlFyiFkTJALb9AKYyUAWr5BUphpAxQyy9QCiNlgFp+gVIYKQPU8guUwkgZoJZfoBRGygC1/AKlMFIGqOUXKIWRMkAtv0ApjJQBavkFSmGkDFDLL1AKI2WAWn6BUhgpA9TyC5TCSBmgll+gFEbKALX8AqUwUgao5RcohZEyQC2/QCmMlAFq+QVKYaQMUMsvUAojZYBafoFSGCkD1PILlMJIGaCWX6AURsoAtfwCpTBSBqjlFyiFkTJALb9AKYyUAWr5BUphpAxQyy9QCiNlgFp+gVIYKQPU8guUwkgZoJZfoBRGygC1/AKlMFIGqOUXKIWRMkAtv0ApjJQBavkFSmGkDFDLL1AKI2WAWn6BUhgpA9TyC5TCSBmgll+gFEbKALX8AqUwUgao5RcohZEyQC2/QCmMlAFq+QVKYaQMUMsvUAojZYBafoFSGCkD1PILlMJIGaCWX6AURsoAtfwCpTBSBqjlFyiFkTJALb9AKYyUAWr5BUphpAxQyy9QCiNlgFp+gVIYKQPU8guUwkgZoJZfoBRGygC1/AKlMFIGqOUXKIWRMkAtv0ApjJQBavkFSmGkDFDLL1AKI2WAWn6BUhgpA9TyC5TCSBmgll+gFEbKALX8AqUwUgao5RcohZEyQC2/QCmMlAFq+QVKYaQMUMsvUAojZQCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFE+AIBRPgCAUT4AgFEfDr+VawveJHMAAAAASUVORK5CYII="
+            }
+          ]
+        }
+      ],
+      "errors": [
+        "budget_exhausted",
+        "budget_unconfigured",
+        "budget_ledger_unavailable",
+        "rate_limited",
+        "outcome_unknown"
+      ]
+    },
+    "image.budget": {
+      "summary": "Read the image budget ledger.",
+      "input": {},
+      "result": {
+        "day": "Budget date.",
+        "timezone": "Budget time zone (default UTC).",
+        "used_usd": "USD spent.",
+        "limit_usd": "USD cap.",
+        "remaining_usd": "USD available.",
+        "used_images": "Images counted.",
+        "limit_images": "Image cap.",
+        "remaining_images": "Images available.",
+        "warning": "Whether the warning threshold was reached."
+      },
+      "examples": [
+        {}
+      ],
+      "errors": [
+        "budget_unconfigured",
+        "budget_ledger_unavailable"
+      ]
+    }
+  },
+  "public_parameters": [
+    "max_n"
+  ],
+  "public_settings": [
+    "image_budget.daily_images",
+    "image_budget.daily_usd"
+  ]
+}

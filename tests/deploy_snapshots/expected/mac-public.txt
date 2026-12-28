@@ -1,0 +1,1493 @@
+===== LaunchAgents/local.portico.mac.gateway.plist =====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PORTICO_LOCAL_TOKEN_FILE</key>
+		<string>/Users/default/.config/portico/local-token</string>
+		<key>PORTICO_PORT</key>
+		<string>18081</string>
+	</dict>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>Label</key>
+	<string>local.portico.mac.gateway</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/PorticoReview/portico-gateway</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/default/Library/Logs/portico-gateway.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/default/Library/Logs/portico-gateway.log</string>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>Umask</key>
+	<integer>63</integer>
+</dict>
+</plist>
+
+===== approved-files.txt =====
+jobs/local.portico.mac.anthropic-api.plist
+jobs/local.portico.mac.colab-gpu.plist
+jobs/local.portico.mac.colab-gpu.sweep.plist
+jobs/local.portico.mac.gemini-api.plist
+jobs/local.portico.mac.github-repo-ops.plist
+jobs/local.portico.mac.jev-api.plist
+jobs/local.portico.mac.openai-api.plist
+jobs/local.portico.mac.openai-image.plist
+jobs/local.portico.mac.opencode-go-api.plist
+jobs/local.portico.mac.worker-bridge.plist
+release/bridge-identity.json
+release/gateway-settings.json
+release/lane-bindings.json
+release/lane-runtime.json
+release/portico
+release/portico-gateway
+release/python-release.json
+release/python/presets/anthropic/preset.json
+release/python/presets/colab/preset.json
+release/python/presets/enabled.json
+release/python/presets/gemini/preset.json
+release/python/presets/github/preset.json
+release/python/presets/jev/preset.json
+release/python/presets/openai_compatible/preset.json
+release/python/presets/openai_image/preset.json
+
+===== bridge-identity.json (mode=0o444) =====
+{
+  "uid": 429
+}
+
+===== directories.json =====
+{
+  "state": {
+    "gid": 0,
+    "mode": 493,
+    "uid": 0
+  },
+  "state/sessions": {
+    "gid": 0,
+    "mode": 493,
+    "uid": 0
+  },
+  "state/sessions/colab-gpu": {
+    "gid": 434,
+    "mode": 448,
+    "uid": 434
+  },
+  "state/sessions/openai-image": {
+    "gid": 440,
+    "mode": 448,
+    "uid": 440
+  }
+}
+
+===== gateway-settings.json (mode=0o444) =====
+{
+  "bootstrap_paths": [
+    "secrets/alternate",
+    "secrets/anthropic-api",
+    "secrets/colab-gpu",
+    "secrets/gemini-api",
+    "secrets/github-repo-ops",
+    "secrets/jev-api",
+    "secrets/openai-api",
+    "secrets/opencode-go-api"
+  ],
+  "daemon_gateways": {},
+  "label": "local.portico.mac"
+}
+
+===== lane-bindings.json (mode=0o440) =====
+[
+  {
+    "assignment": {
+      "keys": null,
+      "values": {}
+    },
+    "binding": {
+      "kind": "file",
+      "name": "anthropic-api"
+    },
+    "concurrency": 1,
+    "credential_shape": {
+      "max": 512,
+      "prefix": {
+        "row": "prefix"
+      },
+      "raw": "[A-Za-z0-9._-]+",
+      "reserved": true,
+      "suffix_max": 256,
+      "suffix_min": 16,
+      "trim": true,
+      "type": "text"
+    },
+    "exclusive": false,
+    "job": null,
+    "lane": "anthropic-api",
+    "lease_seconds": 600,
+    "on_invalid": "eof",
+    "prefix": "example-project",
+    "uid": 437
+  },
+  {
+    "assignment": {
+      "keys": null,
+      "values": {}
+    },
+    "binding": {
+      "kind": "file",
+      "name": "colab-gpu"
+    },
+    "concurrency": 2,
+    "credential_shape": {
+      "fields": {
+        "client_id": {
+          "pattern": "[0-9]{1,32}-[a-z0-9]{1,64}\\.apps\\.googleusercontent\\.com"
+        },
+        "client_secret": {
+          "pattern": "[A-Za-z0-9_-]{16,128}"
+        },
+        "refresh_token": {
+          "pattern": "1//[A-Za-z0-9_-]{16,512}"
+        },
+        "v": {
+          "integer": 1
+        }
+      },
+      "max": 1024,
+      "raw": "[ -~]+",
+      "reserved": true,
+      "trim": true,
+      "type": "json"
+    },
+    "exclusive": false,
+    "job": null,
+    "lane": "colab-gpu",
+    "lease_seconds": 600,
+    "on_invalid": "eof",
+    "uid": 434
+  },
+  {
+    "assignment": {
+      "keys": null,
+      "values": {}
+    },
+    "binding": {
+      "kind": "file",
+      "name": "gemini-api"
+    },
+    "caller_items": {
+      "501": "alternate"
+    },
+    "concurrency": 1,
+    "credential_shape": {
+      "max": 512,
+      "prefix": {
+        "row": "prefix"
+      },
+      "raw": "[A-Za-z0-9._-]+",
+      "reserved": true,
+      "suffix_max": 256,
+      "suffix_min": 16,
+      "trim": true,
+      "type": "text"
+    },
+    "exclusive": false,
+    "job": null,
+    "lane": "gemini-api",
+    "lease_seconds": 600,
+    "on_invalid": "eof",
+    "prefix": "example-project",
+    "uid": 431
+  },
+  {
+    "assignment": {
+      "keys": null,
+      "values": {}
+    },
+    "binding": {
+      "kind": "file",
+      "name": "github-repo-ops"
+    },
+    "concurrency": 1,
+    "credential_shape": {
+      "max": 512,
+      "prefix": {
+        "row": "prefix"
+      },
+      "raw": "[A-Za-z0-9._-]+",
+      "reserved": true,
+      "suffix_max": 256,
+      "suffix_min": 16,
+      "trim": true,
+      "type": "text"
+    },
+    "exclusive": false,
+    "job": null,
+    "lane": "github-repo-ops",
+    "lease_seconds": 600,
+    "on_invalid": "eof",
+    "prefix": "example-project",
+    "uid": 433
+  },
+  {
+    "assignment": {
+      "keys": null,
+      "values": {}
+    },
+    "binding": {
+      "kind": "file",
+      "name": "jev-api"
+    },
+    "concurrency": 1,
+    "credential_shape": {
+      "max": 512,
+      "prefix": {
+        "row": "prefix"
+      },
+      "raw": "[A-Za-z0-9._-]+",
+      "reserved": true,
+      "suffix_max": 256,
+      "suffix_min": 16,
+      "trim": true,
+      "type": "text"
+    },
+    "exclusive": false,
+    "job": null,
+    "lane": "jev-api",
+    "lease_seconds": 600,
+    "on_invalid": "eof",
+    "prefix": "example-project",
+    "uid": 439
+  },
+  {
+    "assignment": {
+      "keys": null,
+      "values": {}
+    },
+    "binding": {
+      "kind": "file",
+      "name": "openai-api"
+    },
+    "concurrency": 1,
+    "credential_shape": {
+      "max": 512,
+      "prefix": {
+        "row": "prefix"
+      },
+      "raw": "[A-Za-z0-9._-]+",
+      "reserved": true,
+      "suffix_max": 256,
+      "suffix_min": 16,
+      "trim": true,
+      "type": "text"
+    },
+    "exclusive": false,
+    "job": null,
+    "lane": "openai-api",
+    "lease_seconds": 600,
+    "on_invalid": "eof",
+    "prefix": "example-project",
+    "uid": 436
+  },
+  {
+    "assignment": {
+      "keys": null,
+      "values": {}
+    },
+    "binding": {
+      "kind": "file",
+      "name": "openai-api"
+    },
+    "concurrency": 1,
+    "credential_shape": {
+      "max": 512,
+      "prefix": {
+        "row": "prefix"
+      },
+      "raw": "[A-Za-z0-9._-]+",
+      "reserved": true,
+      "suffix_max": 256,
+      "suffix_min": 16,
+      "trim": true,
+      "type": "text"
+    },
+    "exclusive": false,
+    "job": null,
+    "lane": "openai-image",
+    "lease_seconds": 600,
+    "on_invalid": "eof",
+    "prefix": "example-project",
+    "uid": 440
+  },
+  {
+    "assignment": {
+      "keys": null,
+      "values": {}
+    },
+    "binding": {
+      "kind": "file",
+      "name": "opencode-go-api"
+    },
+    "concurrency": 1,
+    "credential_shape": {
+      "max": 512,
+      "prefix": {
+        "row": "prefix"
+      },
+      "raw": "[A-Za-z0-9._-]+",
+      "reserved": true,
+      "suffix_max": 256,
+      "suffix_min": 16,
+      "trim": true,
+      "type": "text"
+    },
+    "exclusive": false,
+    "job": null,
+    "lane": "opencode-go-api",
+    "lease_seconds": 600,
+    "on_invalid": "eof",
+    "prefix": "example-project",
+    "uid": 432
+  }
+]
+
+===== lane-runtime.json (mode=0o444) =====
+{
+  "anthropic-api": {
+    "body_limit": 33554432,
+    "bootstrap": "secrets/anthropic-api",
+    "callers": {
+      "501": {
+        "seats": [
+          "claude-fable-5-2",
+          "claude-haiku-5-5",
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ]
+      }
+    },
+    "credential_prefix": "example-project",
+    "egress": "api.anthropic.com:443",
+    "image_limit": 4194304,
+    "interpreter": "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+    "maximum_seconds": 60,
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "seats": {
+      "claude-fable-5-2": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "claude-haiku-5-5": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "claude-opus-5-5": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "claude-sonnet-5-5": {
+        "parameters": {},
+        "state": "enabled"
+      }
+    },
+    "uid": 437
+  },
+  "colab-gpu": {
+    "bootstrap": "secrets/colab-gpu",
+    "callers": {
+      "501": {
+        "seats": [
+          "colab-a100",
+          "colab-cpu",
+          "colab-l4",
+          "colab-t4"
+        ],
+        "sessions": {
+          "max_active": 2
+        }
+      }
+    },
+    "credential_format": "oauth-refresh",
+    "credential_headers": {
+      "x-goog-user-project": "example-project"
+    },
+    "credential_prefix": null,
+    "egress": [
+      "colaboratory.googleapis.com:443",
+      "oauth2.googleapis.com:443"
+    ],
+    "image_limit": 4194304,
+    "interpreter": "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+    "maximum_seconds": 60,
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "seats": {
+      "colab-a100": {
+        "parameters": {},
+        "state": "pending-verification"
+      },
+      "colab-cpu": {
+        "parameters": {},
+        "state": "pending-verification"
+      },
+      "colab-l4": {
+        "parameters": {},
+        "state": "pending-verification"
+      },
+      "colab-t4": {
+        "parameters": {},
+        "state": "pending-verification"
+      }
+    },
+    "sessions": {
+      "deployment_id": "00000000-0000-4000-8000-000000000100",
+      "max_active": 6,
+      "seats": {
+        "colab-a100": {
+          "create_enabled": false,
+          "idle_timeout_s": 1800,
+          "max_age_s": 21600,
+          "scope_id": "00000000-0000-4000-8000-000000000105"
+        },
+        "colab-cpu": {
+          "create_enabled": false,
+          "idle_timeout_s": 1800,
+          "max_age_s": 21600,
+          "scope_id": "00000000-0000-4000-8000-000000000102"
+        },
+        "colab-l4": {
+          "create_enabled": false,
+          "idle_timeout_s": 1800,
+          "max_age_s": 21600,
+          "scope_id": "00000000-0000-4000-8000-000000000104"
+        },
+        "colab-t4": {
+          "create_enabled": false,
+          "idle_timeout_s": 1800,
+          "max_age_s": 21600,
+          "scope_id": "00000000-0000-4000-8000-000000000103"
+        }
+      },
+      "subject_id": "00000000-0000-4000-8000-000000000101"
+    },
+    "uid": 434
+  },
+  "gemini-api": {
+    "body_limit": 33554432,
+    "bootstrap": "secrets/gemini-api",
+    "callers": {
+      "501": {
+        "seats": [
+          "gemini-3.8-flash",
+          "gemini-pro-latest"
+        ]
+      }
+    },
+    "credential_prefix": "example-project",
+    "egress": "generativelanguage.googleapis.com:443",
+    "image_limit": 4194304,
+    "interpreter": "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+    "maximum_seconds": 60,
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "uid": 431
+  },
+  "github-repo-ops": {
+    "bootstrap": "secrets/github-repo-ops",
+    "callers": {
+      "501": {
+        "seats": [
+          "github-repo-ops"
+        ]
+      }
+    },
+    "credential_prefix": "example-project",
+    "egress": [
+      "api.github.com:443",
+      "github.com:443"
+    ],
+    "image_limit": 4194304,
+    "interpreter": "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+    "maximum_seconds": 60,
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "seats": {
+      "github-repo-ops": {
+        "parameters": {
+          "allow_merge": false,
+          "allow_merge_check_bypass": false,
+          "allow_release_tag": false,
+          "branch_prefixes": [
+            "work/"
+          ],
+          "default_branch_push": false,
+          "merge_checks": [],
+          "repositories": [
+            "OWNER/REPO"
+          ]
+        },
+        "state": "pending-verification"
+      }
+    },
+    "uid": 433
+  },
+  "jev-api": {
+    "bootstrap": "secrets/jev-api",
+    "callers": {
+      "501": {
+        "seats": [
+          "jev-1.14.0"
+        ]
+      }
+    },
+    "credential_prefix": "example-project",
+    "egress": "api.typesafe.ai:443",
+    "image_limit": 4194304,
+    "interpreter": "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+    "maximum_seconds": 60,
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "seats": {
+      "jev-1.14.0": {
+        "parameters": {},
+        "state": "pending-verification"
+      }
+    },
+    "uid": 439
+  },
+  "openai-api": {
+    "body_limit": 33554432,
+    "bootstrap": "secrets/openai-api",
+    "callers": {
+      "501": {
+        "seats": [
+          "gpt-6-luna",
+          "gpt-6.1-terra",
+          "gpt-6.2-sol",
+          "gpt-6.3-astra"
+        ]
+      }
+    },
+    "credential_prefix": "example-project",
+    "egress": "api.openai.com:443",
+    "image_limit": 4194304,
+    "interpreter": "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+    "maximum_seconds": 60,
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "seats": {
+      "gpt-6-luna": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "gpt-6.1-terra": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "gpt-6.2-sol": {
+        "parameters": {},
+        "state": "enabled"
+      },
+      "gpt-6.3-astra": {
+        "parameters": {},
+        "state": "enabled"
+      }
+    },
+    "uid": 436
+  },
+  "openai-image": {
+    "bootstrap": "secrets/openai-api",
+    "callers": {
+      "501": {
+        "seats": [
+          "openai-image"
+        ]
+      }
+    },
+    "credential_prefix": "example-project",
+    "egress": "api.openai.com:443",
+    "image_budget": {
+      "daily_images": 30,
+      "daily_usd": "5.00",
+      "pricing": {
+        "max_output_image_tokens": {
+          "1024x1024": {
+            "low": 10
+          }
+        },
+        "max_reference_image_tokens": 100,
+        "model": "gpt-image-2.6-sunburst",
+        "usd_per_million_tokens": {
+          "image_input": "1",
+          "image_output": "1",
+          "text_input": "1"
+        },
+        "version": "fixture"
+      },
+      "timezone": "Asia/Tokyo"
+    },
+    "image_limit": 4194304,
+    "interpreter": "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+    "maximum_seconds": 60,
+    "operation_limits": {
+      "image.budget": {
+        "output_limit": 16777216,
+        "response_limit": 16777216
+      },
+      "image.edit": {
+        "output_limit": 16777216,
+        "response_limit": 16777216
+      },
+      "image.generate": {
+        "output_limit": 16777216,
+        "response_limit": 16777216
+      }
+    },
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "seats": {
+      "openai-image": {
+        "parameters": {
+          "max_n": 1
+        },
+        "state": "pending-verification"
+      }
+    },
+    "uid": 440
+  },
+  "opencode-go-api": {
+    "body_limit": 33554432,
+    "bootstrap": "secrets/opencode-go-api",
+    "callers": {
+      "501": {
+        "seats": [
+          "deepseek-v4-pro",
+          "deepseek-v4.1-flash",
+          "deepseek-v4.1-flash-fast",
+          "glm-5.3",
+          "glm-5.3-flash",
+          "glm-5.4",
+          "hy4",
+          "hy4-flash",
+          "kimi-k3",
+          "kimi-k3.1-pro",
+          "longcat-2.5",
+          "qwen3.7-plus",
+          "qwen3.8-flash",
+          "qwen3.8-max",
+          "qwen4-max",
+          "step-5"
+        ]
+      }
+    },
+    "credential_prefix": "example-project",
+    "egress": "opencode.ai:443",
+    "image_limit": 4194304,
+    "interpreter": "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+    "maximum_seconds": 60,
+    "output_limit": 65536,
+    "response_limit": 131072,
+    "uid": 432
+  }
+}
+
+===== local.portico.mac.anthropic-api.plist (mode=0o644) =====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>GroupName</key>
+	<string>_portico_anthropic_api</string>
+	<key>Label</key>
+	<string>local.portico.mac.anthropic-api</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>/Library/PorticoReview/python/runtime/mac/lane_entry.py</string>
+		<string>anthropic-api</string>
+	</array>
+	<key>Sockets</key>
+	<dict>
+		<key>Requests</key>
+		<dict>
+			<key>SockPathGroup</key>
+			<integer>507</integer>
+			<key>SockPathMode</key>
+			<integer>432</integer>
+			<key>SockPathName</key>
+			<string>/Library/PorticoReview/run/anthropic-api.sock</string>
+			<key>SockPathOwner</key>
+			<integer>0</integer>
+			<key>SockType</key>
+			<string>stream</string>
+		</dict>
+	</dict>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>UserName</key>
+	<string>_portico_anthropic_api</string>
+	<key>WorkingDirectory</key>
+	<string>/Library/PorticoReview</string>
+</dict>
+</plist>
+
+===== local.portico.mac.colab-gpu.plist (mode=0o644) =====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>GroupName</key>
+	<string>_portico_colab_gpu</string>
+	<key>Label</key>
+	<string>local.portico.mac.colab-gpu</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>/Library/PorticoReview/python/runtime/mac/lane_entry.py</string>
+		<string>colab-gpu</string>
+	</array>
+	<key>Sockets</key>
+	<dict>
+		<key>Requests</key>
+		<dict>
+			<key>SockPathGroup</key>
+			<integer>507</integer>
+			<key>SockPathMode</key>
+			<integer>432</integer>
+			<key>SockPathName</key>
+			<string>/Library/PorticoReview/run/colab-gpu.sock</string>
+			<key>SockPathOwner</key>
+			<integer>434</integer>
+			<key>SockType</key>
+			<string>stream</string>
+		</dict>
+	</dict>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>UserName</key>
+	<string>_portico_colab_gpu</string>
+	<key>WorkingDirectory</key>
+	<string>/Library/PorticoReview</string>
+</dict>
+</plist>
+
+===== local.portico.mac.colab-gpu.sweep.plist (mode=0o644) =====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>GroupName</key>
+	<string>_portico_colab_gpu</string>
+	<key>Label</key>
+	<string>local.portico.mac.colab-gpu.sweep</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>/Library/PorticoReview/python/runtime/mac/session_sweep.py</string>
+		<string>/Library/PorticoReview</string>
+		<string>colab-gpu</string>
+		<string>runtime.mac.lane_daemon</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>60</integer>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>UserName</key>
+	<string>_portico_colab_gpu</string>
+	<key>WorkingDirectory</key>
+	<string>/Library/PorticoReview</string>
+</dict>
+</plist>
+
+===== local.portico.mac.gemini-api.plist (mode=0o644) =====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>GroupName</key>
+	<string>_portico_gemini_api</string>
+	<key>Label</key>
+	<string>local.portico.mac.gemini-api</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>/Library/PorticoReview/python/runtime/mac/lane_entry.py</string>
+		<string>gemini-api</string>
+	</array>
+	<key>Sockets</key>
+	<dict>
+		<key>Requests</key>
+		<dict>
+			<key>SockPathGroup</key>
+			<integer>507</integer>
+			<key>SockPathMode</key>
+			<integer>432</integer>
+			<key>SockPathName</key>
+			<string>/Library/PorticoReview/run/gemini-api.sock</string>
+			<key>SockPathOwner</key>
+			<integer>0</integer>
+			<key>SockType</key>
+			<string>stream</string>
+		</dict>
+	</dict>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>UserName</key>
+	<string>_portico_gemini_api</string>
+	<key>WorkingDirectory</key>
+	<string>/Library/PorticoReview</string>
+</dict>
+</plist>
+
+===== local.portico.mac.github-repo-ops.plist (mode=0o644) =====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>GroupName</key>
+	<string>_portico_github_repo_ops</string>
+	<key>Label</key>
+	<string>local.portico.mac.github-repo-ops</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>/Library/PorticoReview/python/runtime/mac/lane_entry.py</string>
+		<string>github-repo-ops</string>
+	</array>
+	<key>Sockets</key>
+	<dict>
+		<key>Requests</key>
+		<dict>
+			<key>SockPathGroup</key>
+			<integer>507</integer>
+			<key>SockPathMode</key>
+			<integer>432</integer>
+			<key>SockPathName</key>
+			<string>/Library/PorticoReview/run/github-repo-ops.sock</string>
+			<key>SockPathOwner</key>
+			<integer>0</integer>
+			<key>SockType</key>
+			<string>stream</string>
+		</dict>
+	</dict>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>UserName</key>
+	<string>_portico_github_repo_ops</string>
+	<key>WorkingDirectory</key>
+	<string>/Library/PorticoReview</string>
+</dict>
+</plist>
+
+===== local.portico.mac.jev-api.plist (mode=0o644) =====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>GroupName</key>
+	<string>_portico_jev_api</string>
+	<key>Label</key>
+	<string>local.portico.mac.jev-api</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>/Library/PorticoReview/python/runtime/mac/lane_entry.py</string>
+		<string>jev-api</string>
+	</array>
+	<key>Sockets</key>
+	<dict>
+		<key>Requests</key>
+		<dict>
+			<key>SockPathGroup</key>
+			<integer>507</integer>
+			<key>SockPathMode</key>
+			<integer>432</integer>
+			<key>SockPathName</key>
+			<string>/Library/PorticoReview/run/jev-api.sock</string>
+			<key>SockPathOwner</key>
+			<integer>0</integer>
+			<key>SockType</key>
+			<string>stream</string>
+		</dict>
+	</dict>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>UserName</key>
+	<string>_portico_jev_api</string>
+	<key>WorkingDirectory</key>
+	<string>/Library/PorticoReview</string>
+</dict>
+</plist>
+
+===== local.portico.mac.openai-api.plist (mode=0o644) =====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>GroupName</key>
+	<string>_portico_openai_api</string>
+	<key>Label</key>
+	<string>local.portico.mac.openai-api</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>/Library/PorticoReview/python/runtime/mac/lane_entry.py</string>
+		<string>openai-api</string>
+	</array>
+	<key>Sockets</key>
+	<dict>
+		<key>Requests</key>
+		<dict>
+			<key>SockPathGroup</key>
+			<integer>507</integer>
+			<key>SockPathMode</key>
+			<integer>432</integer>
+			<key>SockPathName</key>
+			<string>/Library/PorticoReview/run/openai-api.sock</string>
+			<key>SockPathOwner</key>
+			<integer>0</integer>
+			<key>SockType</key>
+			<string>stream</string>
+		</dict>
+	</dict>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>UserName</key>
+	<string>_portico_openai_api</string>
+	<key>WorkingDirectory</key>
+	<string>/Library/PorticoReview</string>
+</dict>
+</plist>
+
+===== local.portico.mac.openai-image.plist (mode=0o644) =====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>GroupName</key>
+	<string>_portico_openai_image</string>
+	<key>Label</key>
+	<string>local.portico.mac.openai-image</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>/Library/PorticoReview/python/runtime/mac/lane_entry.py</string>
+		<string>openai-image</string>
+	</array>
+	<key>Sockets</key>
+	<dict>
+		<key>Requests</key>
+		<dict>
+			<key>SockPathGroup</key>
+			<integer>507</integer>
+			<key>SockPathMode</key>
+			<integer>432</integer>
+			<key>SockPathName</key>
+			<string>/Library/PorticoReview/run/openai-image.sock</string>
+			<key>SockPathOwner</key>
+			<integer>0</integer>
+			<key>SockType</key>
+			<string>stream</string>
+		</dict>
+	</dict>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>UserName</key>
+	<string>_portico_openai_image</string>
+	<key>WorkingDirectory</key>
+	<string>/Library/PorticoReview</string>
+</dict>
+</plist>
+
+===== local.portico.mac.opencode-go-api.plist (mode=0o644) =====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>GroupName</key>
+	<string>_portico_opencode_go_api</string>
+	<key>Label</key>
+	<string>local.portico.mac.opencode-go-api</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>/Library/PorticoReview/python/runtime/mac/lane_entry.py</string>
+		<string>opencode-go-api</string>
+	</array>
+	<key>Sockets</key>
+	<dict>
+		<key>Requests</key>
+		<dict>
+			<key>SockPathGroup</key>
+			<integer>507</integer>
+			<key>SockPathMode</key>
+			<integer>432</integer>
+			<key>SockPathName</key>
+			<string>/Library/PorticoReview/run/opencode-go-api.sock</string>
+			<key>SockPathOwner</key>
+			<integer>0</integer>
+			<key>SockType</key>
+			<string>stream</string>
+		</dict>
+	</dict>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>UserName</key>
+	<string>_portico_opencode_go_api</string>
+	<key>WorkingDirectory</key>
+	<string>/Library/PorticoReview</string>
+</dict>
+</plist>
+
+===== local.portico.mac.worker-bridge.plist (mode=0o644) =====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>GroupName</key>
+	<string>_portico_bridge</string>
+	<key>Label</key>
+	<string>local.portico.mac.worker-bridge</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/PorticoReview/worker-bridge</string>
+	</array>
+	<key>Sockets</key>
+	<dict>
+		<key>WorkerControl</key>
+		<dict>
+			<key>SockPathMode</key>
+			<integer>438</integer>
+			<key>SockPathName</key>
+			<string>/Library/PorticoReview/run/worker-control.sock</string>
+			<key>SockPathOwner</key>
+			<integer>0</integer>
+			<key>SockType</key>
+			<string>stream</string>
+		</dict>
+		<key>WorkerKey</key>
+		<dict>
+			<key>SockPathMode</key>
+			<integer>438</integer>
+			<key>SockPathName</key>
+			<string>/Library/PorticoReview/run/keys/worker-key.sock</string>
+			<key>SockPathOwner</key>
+			<integer>0</integer>
+			<key>SockType</key>
+			<string>stream</string>
+		</dict>
+	</dict>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>UserName</key>
+	<string>_portico_bridge</string>
+	<key>WorkingDirectory</key>
+	<string>/Library/PorticoReview</string>
+</dict>
+</plist>
+
+===== modes.json =====
+{
+  "jobs/local.portico.mac.anthropic-api.plist": "0o644",
+  "jobs/local.portico.mac.colab-gpu.plist": "0o644",
+  "jobs/local.portico.mac.colab-gpu.sweep.plist": "0o644",
+  "jobs/local.portico.mac.gemini-api.plist": "0o644",
+  "jobs/local.portico.mac.github-repo-ops.plist": "0o644",
+  "jobs/local.portico.mac.jev-api.plist": "0o644",
+  "jobs/local.portico.mac.openai-api.plist": "0o644",
+  "jobs/local.portico.mac.openai-image.plist": "0o644",
+  "jobs/local.portico.mac.opencode-go-api.plist": "0o644",
+  "jobs/local.portico.mac.worker-bridge.plist": "0o644",
+  "release/bridge-identity.json": "0o444",
+  "release/gateway-settings.json": "0o444",
+  "release/lane-bindings.json": "0o440",
+  "release/lane-runtime.json": "0o444",
+  "release/portico": "0o555",
+  "release/portico-gateway": "0o555",
+  "release/python-release.json": "0o444",
+  "release/python/presets/anthropic/preset.json": "0o444",
+  "release/python/presets/colab/preset.json": "0o444",
+  "release/python/presets/enabled.json": "0o444",
+  "release/python/presets/gemini/preset.json": "0o444",
+  "release/python/presets/github/preset.json": "0o444",
+  "release/python/presets/jev/preset.json": "0o444",
+  "release/python/presets/openai_compatible/preset.json": "0o444",
+  "release/python/presets/openai_image/preset.json": "0o444"
+}
+
+===== package-files.txt =====
+lanes/__init__.py
+lanes/api/__init__.py
+lanes/api/github_api.py
+lanes/api/google_oauth.py
+lanes/api/http_transport.py
+lanes/api/jwt_credentials.py
+lanes/api/jwt_signing.py
+lanes/api/oauth.py
+lanes/api/passthrough_worker.py
+lanes/api/worker_http.py
+lanes/discovery.py
+lanes/hook_index.py
+lanes/hooks.py
+lanes/passthrough.py
+lanes/plugins.py
+lanes/presets.py
+lanes/registration.py
+lanes/source.py
+portico/__init__.py
+portico/broker.py
+portico/callers.py
+portico/catalog.py
+portico/chat.py
+portico/cli.py
+portico/contracts.py
+portico/core.py
+portico/credential_shapes.py
+portico/credentials.py
+portico/managed.py
+portico/managed_worker.py
+portico/media.py
+portico/operation.py
+portico/passthrough.py
+portico/plugins.py
+portico/public.py
+portico/responses.py
+portico/wire.py
+portico/worker_exchange.py
+presets/anthropic/__init__.py
+presets/anthropic/adapter.py
+presets/anthropic/definition.json
+presets/anthropic/help.json
+presets/anthropic/planning.py
+presets/anthropic/preset.json
+presets/colab/__init__.py
+presets/colab/codec.py
+presets/colab/colab_origin.py
+presets/colab/colab_policy.py
+presets/colab/definition.json
+presets/colab/deploy.py
+presets/colab/files.py
+presets/colab/help.json
+presets/colab/jobs.py
+presets/colab/lifecycle.py
+presets/colab/mcp.py
+presets/colab/preset.json
+presets/colab/relay.py
+presets/colab/runtime.py
+presets/gemini/__init__.py
+presets/gemini/adapter.py
+presets/gemini/definition.json
+presets/gemini/help.json
+presets/gemini/planning.py
+presets/gemini/preset.json
+presets/github/__init__.py
+presets/github/codec.py
+presets/github/definition.json
+presets/github/git_data.py
+presets/github/github_logs.py
+presets/github/help.json
+presets/github/inputs.py
+presets/github/job_logs.py
+presets/github/merge.py
+presets/github/preset.json
+presets/github/results.py
+presets/github/runtime.py
+presets/github/smart_http.py
+presets/jev/__init__.py
+presets/jev/codec.py
+presets/jev/definition.json
+presets/jev/help.json
+presets/jev/preset.json
+presets/openai_compatible/__init__.py
+presets/openai_compatible/adapter.py
+presets/openai_compatible/codec.py
+presets/openai_compatible/driver.py
+presets/openai_compatible/lanes/openai-api/definition.json
+presets/openai_compatible/lanes/openai-api/help.json
+presets/openai_compatible/lanes/opencode-go-api/definition.json
+presets/openai_compatible/lanes/opencode-go-api/help.json
+presets/openai_compatible/planning.py
+presets/openai_compatible/preset.json
+presets/openai_compatible/responses.py
+presets/openai_image/__init__.py
+presets/openai_image/codec.py
+presets/openai_image/definition.json
+presets/openai_image/deploy.py
+presets/openai_image/help.json
+presets/openai_image/image_budget.py
+presets/openai_image/preset.json
+presets/openai_image/pricing.py
+presets/openai_image/runtime.py
+runtime/__init__.py
+runtime/common/__init__.py
+runtime/common/bridge_control.py
+runtime/common/cli_entry.py
+runtime/common/deployment_shapes.py
+runtime/common/github_oidc.py
+runtime/common/inference_worker.py
+runtime/common/isolated.py
+runtime/common/lane_daemon.py
+runtime/common/lane_gateway.py
+runtime/common/limits.py
+runtime/common/paths.py
+runtime/common/sessions/__init__.py
+runtime/common/sessions/service.py
+runtime/common/sessions/store.py
+runtime/common/sessions/sweep.py
+runtime/common/worker_auth.py
+runtime/common/worker_process.py
+runtime/common/worker_supervisor.py
+runtime/mac/__init__.py
+runtime/mac/cli_entry.py
+runtime/mac/diagnostics.py
+runtime/mac/gateway.py
+runtime/mac/gateway_agent.py
+runtime/mac/inference_worker.py
+runtime/mac/lane_daemon.py
+runtime/mac/lane_entry.py
+runtime/mac/lane_gateway.py
+runtime/mac/launcher.py
+runtime/mac/peer.py
+runtime/mac/session_sweep.py
+runtime/mac/worker_auth.py
+runtime/mac/worker_process.py
+runtime/mac/worker_seatbelt.py
+runtime/mac/worker_supervisor.py
+setup/__init__.py
+setup/common/__init__.py
+setup/common/admin.py
+setup/common/entries.py
+setup/common/lane_deployment.py
+setup/common/postinstall_check.py
+setup/common/presets.py
+setup/common/settings.py
+setup/common/shapes.py
+setup/common/uninstall.py
+setup/common/verification_failure.py
+setup/common/verify_review.py
+setup/mac/__init__.py
+setup/mac/admin.py
+setup/mac/callers.py
+setup/mac/lane_plist.py
+setup/mac/postinstall_check.py
+setup/mac/python_release.py
+setup/mac/sections.py
+setup/mac/session_deployment.py
+
+===== portico (mode=0o555) =====
+#!/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13 -IB
+from pathlib import Path
+from runpy import run_path
+import sys
+
+if len(sys.argv) != 1:
+    raise SystemExit(2)
+root = Path(__file__).resolve().parent
+sys.argv.append("--cli")
+run_path(str(root / "python/runtime/mac/gateway.py"), run_name="__main__")
+
+===== portico-gateway (mode=0o555) =====
+#!/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13 -IB
+from pathlib import Path
+from runpy import run_path
+import sys
+
+if len(sys.argv) != 1:
+    raise SystemExit(2)
+root = Path(__file__).resolve().parent
+run_path(str(root / "python/runtime/mac/gateway.py"), run_name="__main__")
+
+===== python-release.json (mode=0o444) =====
+{
+  "executable": "/Library/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python",
+  "sha256": "<sha256>",
+  "team_id": "EXAMPLE003",
+  "version": "3.13.2"
+}
+
+===== seatbelt/anthropic-api.sb =====
+(version 1)
+(allow default)
+(deny process-fork)
+(deny process-exec*)
+(deny file-write*)
+(allow file-write* (subpath (param "WORKER_SCRATCH")))
+(deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny network*)
+(allow network-outbound
+    (remote tcp "*:443")
+    (remote unix-socket (path-literal "/private/var/run/mDNSResponder"))
+    (remote unix-socket (path-literal (param "BRIDGE_SOCKET"))))
+
+===== seatbelt/colab-gpu.sb =====
+(version 1)
+(allow default)
+(deny process-fork)
+(deny process-exec*)
+(deny file-write*)
+(allow file-write* (subpath (param "WORKER_SCRATCH")))
+(deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny network*)
+(allow network-outbound
+    (remote tcp "*:443")
+    (remote unix-socket (path-literal "/private/var/run/mDNSResponder"))
+    (remote unix-socket (path-literal (param "BRIDGE_SOCKET"))))
+
+===== seatbelt/gemini-api.sb =====
+(version 1)
+(allow default)
+(deny process-fork)
+(deny process-exec*)
+(deny file-write*)
+(allow file-write* (subpath (param "WORKER_SCRATCH")))
+(deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny network*)
+(allow network-outbound
+    (remote tcp "*:443")
+    (remote unix-socket (path-literal "/private/var/run/mDNSResponder"))
+    (remote unix-socket (path-literal (param "BRIDGE_SOCKET"))))
+
+===== seatbelt/github-repo-ops.sb =====
+(version 1)
+(allow default)
+(deny process-fork)
+(deny process-exec*)
+(deny file-write*)
+(allow file-write* (subpath (param "WORKER_SCRATCH")))
+(deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny network*)
+(allow network-outbound
+    (remote tcp "*:443")
+    (remote unix-socket (path-literal "/private/var/run/mDNSResponder"))
+    (remote unix-socket (path-literal (param "BRIDGE_SOCKET"))))
+
+===== seatbelt/jev-api.sb =====
+(version 1)
+(allow default)
+(deny process-fork)
+(deny process-exec*)
+(deny file-write*)
+(allow file-write* (subpath (param "WORKER_SCRATCH")))
+(deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny network*)
+(allow network-outbound
+    (remote tcp "*:443")
+    (remote unix-socket (path-literal "/private/var/run/mDNSResponder"))
+    (remote unix-socket (path-literal (param "BRIDGE_SOCKET"))))
+
+===== seatbelt/openai-api.sb =====
+(version 1)
+(allow default)
+(deny process-fork)
+(deny process-exec*)
+(deny file-write*)
+(allow file-write* (subpath (param "WORKER_SCRATCH")))
+(deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny network*)
+(allow network-outbound
+    (remote tcp "*:443")
+    (remote unix-socket (path-literal "/private/var/run/mDNSResponder"))
+    (remote unix-socket (path-literal (param "BRIDGE_SOCKET"))))
+
+===== seatbelt/openai-image.sb =====
+(version 1)
+(allow default)
+(deny process-fork)
+(deny process-exec*)
+(deny file-write*)
+(allow file-write* (subpath (param "WORKER_SCRATCH")))
+(deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny network*)
+(allow network-outbound
+    (remote tcp "*:443")
+    (remote unix-socket (path-literal "/private/var/run/mDNSResponder"))
+    (remote unix-socket (path-literal (param "BRIDGE_SOCKET"))))
+
+===== seatbelt/opencode-go-api.sb =====
+(version 1)
+(allow default)
+(deny process-fork)
+(deny process-exec*)
+(deny file-write*)
+(allow file-write* (subpath (param "WORKER_SCRATCH")))
+(deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny network*)
+(allow network-outbound
+    (remote tcp "*:443")
+    (remote unix-socket (path-literal "/private/var/run/mDNSResponder"))
+    (remote unix-socket (path-literal (param "BRIDGE_SOCKET"))))
+
+===== seatbelt/parameters.json =====
+{
+  "anthropic-api": {
+    "BRIDGE_SOCKET": "/Library/PorticoReview/run/keys/worker-key.sock",
+    "SESSION_STATE": "/Library/PorticoReview/state/sessions",
+    "WORKER_SCRATCH": "/Library/PorticoReview/jobs/anthropic-api/request"
+  },
+  "colab-gpu": {
+    "BRIDGE_SOCKET": "/Library/PorticoReview/run/keys/worker-key.sock",
+    "SESSION_STATE": "/Library/PorticoReview/state/sessions",
+    "WORKER_SCRATCH": "/Library/PorticoReview/jobs/colab-gpu/request"
+  },
+  "gemini-api": {
+    "BRIDGE_SOCKET": "/Library/PorticoReview/run/keys/worker-key.sock",
+    "SESSION_STATE": "/Library/PorticoReview/state/sessions",
+    "WORKER_SCRATCH": "/Library/PorticoReview/jobs/gemini-api/request"
+  },
+  "github-repo-ops": {
+    "BRIDGE_SOCKET": "/Library/PorticoReview/run/keys/worker-key.sock",
+    "SESSION_STATE": "/Library/PorticoReview/state/sessions",
+    "WORKER_SCRATCH": "/Library/PorticoReview/jobs/github-repo-ops/request"
+  },
+  "jev-api": {
+    "BRIDGE_SOCKET": "/Library/PorticoReview/run/keys/worker-key.sock",
+    "SESSION_STATE": "/Library/PorticoReview/state/sessions",
+    "WORKER_SCRATCH": "/Library/PorticoReview/jobs/jev-api/request"
+  },
+  "openai-api": {
+    "BRIDGE_SOCKET": "/Library/PorticoReview/run/keys/worker-key.sock",
+    "SESSION_STATE": "/Library/PorticoReview/state/sessions",
+    "WORKER_SCRATCH": "/Library/PorticoReview/jobs/openai-api/request"
+  },
+  "openai-image": {
+    "BRIDGE_SOCKET": "/Library/PorticoReview/run/keys/worker-key.sock",
+    "SESSION_STATE": "/Library/PorticoReview/state/sessions",
+    "WORKER_SCRATCH": "/Library/PorticoReview/jobs/openai-image/request"
+  },
+  "opencode-go-api": {
+    "BRIDGE_SOCKET": "/Library/PorticoReview/run/keys/worker-key.sock",
+    "SESSION_STATE": "/Library/PorticoReview/state/sessions",
+    "WORKER_SCRATCH": "/Library/PorticoReview/jobs/opencode-go-api/request"
+  }
+}

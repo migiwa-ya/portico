@@ -1,0 +1,44 @@
+{
+  "release": "v0.85.1",
+  "revision": "d981de1229ef899957bbe968bc8dcda02a21f477",
+  "capture": "source-derived",
+  "system_message_source": "Synthetic text used to exercise the system role. The recorded argv does not set its wording.",
+  "models_json": {
+    "providers": {
+      "portico": {
+        "baseUrl": "http://127.0.0.1:18765/v1",
+        "api": "openai-completions",
+        "apiKey": "$PORTICO_LOCAL_TOKEN",
+        "compat": {
+          "supportsStore": false,
+          "supportsDeveloperRole": false,
+          "supportsReasoningEffort": false,
+          "supportsUsageInStreaming": true,
+          "maxTokensField": "max_tokens"
+        },
+        "models": [
+          {"id": "glm-5.3-flash", "reasoning": false, "input": ["text", "image"], "maxTokens": 8000}
+        ]
+      }
+    }
+  },
+  "argv": ["-p", "--no-tools", "--no-session", "--provider", "portico", "--model", "glm-5.3-flash", "Reply with one word."],
+  "request": {
+    "model": "glm-5.3-flash",
+    "messages": [
+      {"role": "system", "content": "Answer in one word."},
+      {"role": "user", "content": [{"type": "text", "text": "Reply with one word."}]}
+    ],
+    "stream": true,
+    "stream_options": {"include_usage": true},
+    "max_tokens": 8000
+  },
+  "reject_extra": {
+    "tool_choice": "none",
+    "temperature": 0,
+    "thinking_budget": 1000,
+    "baseURL": "http://example.invalid/v1",
+    "Authorization": "Bearer sample",
+    "prompt_cache_key": "sample"
+  }
+}

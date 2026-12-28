@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Git's read-only stateless remote helper for Portico."""
+
+from base64 import b64decode, b64encode
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+DEFAULT_PORTICO = "/Library/Portico/portico" if sys.platform == "darwin" else "/usr/local/lib/portico-main/portico"
+
+REQUEST_LIMIT = 4 * 1024 * 1024
+HEX = re.compile(rb"[0-9a-fA-F]{4}")
+ERROR_CODES = {
+    "invalid_request", "unknown_model", "unauthorized", "credential_unavailable",
+    "upstream_failure", "request_timeout", "busy", "not_found_or_forbidden",
+    "rate_limited", "response_too_large", "protocol_unsupported",
+}
+PUSH_MESSAGE = "Use pgh push OWNER/REPO BRANCH to push through Portico."
+
+
+def read_request(stream):
+    request = bytearray()
+    while True:
+        header = stream.read(4)
+        if not header and not request:
+            return None
+        if not HEX.fullmatch(header):
+            raise ValueError("invalid Git packet header")
+        size = int(header, 16)
+        if size == 0:
+            return bytes(request) + header
+        if size != 1 and not 4 <= size <= 65520:
+            raise ValueError("invalid Git packet length")
+        if len(request) + max(4, size) + 4 > REQUEST_LIMIT:
+            raise ValueError("request_too_large")
+        request.extend(header)
+        if size >= 4:
+            packet = stream.read(size - 4)
+            if len(packet) != size - 4:
+                raise ValueError("incomplete Git packet")
+            request.extend(packet)
+
+
+def invoke(command, seat, name, inputs):
+    payload = {"operation": "github.git." + name, "model": seat, "input": inputs}
+    completed = subprocess.run(command, input=json.dumps(payload).encode("ascii"), stdout=subprocess.PIPE)
+    reply = json.loads(completed.stdout)
+    if completed.returncode or "result" not in reply:
+        code = reply.get("error_code")
+        raise ValueError(code if isinstance(code, str) and code in ERROR_CODES else "upstream_failure")
+    return b64decode(reply["result"]["body"], validate=True)
+
+
+def main(args, source, sink, env):
+    for line in iter(lambda: source.readline(4096), b""):
+        if line == b"capabilities\n":
+            sink.write(b"stateless-connect\n\n")
+            sink.flush()
+        elif line == b"stateless-connect git-upload-pack\n":
+            if len(args) != 2 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}", args[1]):
+                raise ValueError("expected portico::OWNER/REPO")
+            seat, command = env.get("PGH_SEAT"), shlex.split(env.get("PGH_PORTICO", DEFAULT_PORTICO))
+            if not seat or not command:
+                raise ValueError("set PGH_SEAT and PGH_PORTICO")
+            owner, repo = args[1].split("/")
+            target = {"owner": owner, "repo": repo}
+            advertisement = invoke(command, seat, "advertise", target)
+            for preamble in (b"001e# service=git-upload-pack\n0000", b"001d# service=git-upload-pack0000"):
+                if advertisement.startswith(preamble):
+                    advertisement = advertisement[len(preamble):]
+                    break
+            sink.write(b"\n" + advertisement)
+            sink.flush()
+            while True:
+                request = read_request(source)
+                if request in (None, b"0000"):
+                    return 0
+                response = invoke(command, seat, "upload_pack", {**target, "request": b64encode(request).decode("ascii")})
+                sink.write(response)
+                sink.write(b"0002")
+                sink.flush()
+        elif line.startswith(b"option "):
+            sink.write(b"unsupported\n")
+            sink.flush()
+        elif line == b"\n":
+            return 0
+        elif line.startswith((b"list for-push", b"stateless-connect git-receive-pack",
+                              b"connect git-receive-pack", b"push ")):
+            raise ValueError(PUSH_MESSAGE)
+        elif line == b"list\n":
+            raise ValueError("Git protocol v2 stateless-connect is required. " + PUSH_MESSAGE)
+        else:
+            raise ValueError("Git protocol v2 stateless-connect is required")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:], sys.stdin.buffer, sys.stdout.buffer, os.environ))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        message = str(error) if type(error) is ValueError and not isinstance(error, json.JSONDecodeError) else "upstream_failure"
+        print("git-remote-portico: " + message, file=sys.stderr)
+        sys.exit(1)

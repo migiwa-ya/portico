@@ -1,0 +1,24 @@
+{
+  "name": "gemini",
+  "plugins": [
+    "presets.gemini.adapter"
+  ],
+  "lanes": [
+    {
+      "order": 1,
+      "id": "gemini-api",
+      "definition": "presets/gemini/definition.json",
+      "driver": "gemini",
+      "shape": "chat",
+      "operation": "chat.generate",
+      "binding": "gemini.generate",
+      "connector": "custom.google-gemini",
+      "revision": 1
+    }
+  ],
+  "files": [
+    "presets/gemini/__init__.py",
+    "presets/gemini/adapter.py",
+    "presets/gemini/planning.py"
+  ]
+}
