@@ -223,16 +223,19 @@ def commit_data(sha):
     raw = git("cat-file", "commit", sha).stdout
     headers, separator, message = raw.partition(b"\n\n")
     commit = {"sha": sha, "parents": [], "message": message.decode()}
-    for line in headers.split(b"\n"):
+    # A line starting with a space continues the previous header.
+    for line in headers.replace(b"\n ", b"\0").split(b"\n"):
         key, _, value = line.partition(b" ")
-        if key in (b"gpgsig", b"gpgsig-sha256", b"encoding"):
-            raise LocalError("Signed commits and commits with an encoding header cannot be pushed.")
+        if key in (b"gpgsig-sha256", b"encoding"):
+            raise LocalError("Commits with a SHA-256 signature or an encoding header cannot be pushed.")
         if key == b"parent":
             commit["parents"].append(value.decode("ascii"))
         elif key in (b"author", b"committer"):
             commit[key.decode("ascii")] = identity(value)
         elif key == b"tree":
             commit["tree"] = value.decode("ascii")
+        elif key == b"gpgsig" and "signature" not in commit:
+            commit["signature"] = value.replace(b"\0", b"\n").decode()
         else:
             raise LocalError("Commit has an unsupported header.")
     if not separator or not {"tree", "author", "committer"} <= commit.keys():

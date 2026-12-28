@@ -56,6 +56,8 @@ def commit_id(commit):
         person = commit[role]
         date = datetime.fromisoformat(person["date"].replace("Z", "+00:00"))
         rows.append(f'{role} {person["name"]} <{person["email"]}> {int(date.timestamp())} {date:%z}')
+    if "signature" in commit:
+        rows.append("gpgsig " + commit["signature"].replace("\n", "\n "))
     return oid("commit", ("\n".join(rows) + "\n\n" + commit["message"]).encode())
 
 
@@ -284,6 +286,10 @@ class GitDataTests(TestCase):
         oversized = simple_push()
         oversized["commits"][0]["message"] = "a" * (4 * 1024 * 1024)
         invalid.append((PUSH, oversized))
+        for signature in (None, "", "\n", "a\0b", "a" * 16385):
+            signed = simple_push()
+            signed["commits"][0]["signature"] = signature
+            invalid.append((PUSH, signed))
         for index, (name, inputs) in enumerate(invalid):
             with self.subTest(name=name, index=index):
                 api = GitDataApi()
@@ -679,17 +685,43 @@ print(json.dumps({'result': result}))
         self.assertEqual(len(requests), 3)
         self.assertEqual(json.loads(completed.stdout)["result"]["commits"], 0)
 
+    def test_signed_commits_keep_their_shas(self):
+        (self.repo / "signed").write_text("signed")
+        raw = self.git("cat-file", "commit", self.commit("base"))
+        head, message = raw.split(b"\n\n", 1)
+        lines = b"-----BEGIN PGP SIGNATURE-----\n\nexample\n-----END PGP SIGNATURE-----"
+        for signature in (lines, lines + b"\n"):
+            with self.subTest(signature=signature):
+                header = b"\ngpgsig " + signature.replace(b"\n", b"\n ")
+                sha = self.git("hash-object", "-t", "commit", "-w", "--stdin",
+                               data=head + header + b"\n\n" + message).decode().strip()
+                self.git("update-ref", TIP, sha)
+                completed, requests = self.pgh_call("push")
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                payload = requests[-1]["input"]
+                self.assertEqual(payload["commits"][-1]["signature"], signature.decode())
+                api = GitDataApi()
+                lane = GitDataTests()
+                lane.setUp()
+                self.addCleanup(lane.doCleanups)
+                lane.run_job(api, {key: value for key, value in payload.items()
+                                   if key not in fixtures.REPO})
+                self.assertEqual(api.current, sha)
+
     def test_unsupported_commit_headers_and_submodule_are_not_sent(self):
         base = self.commit("base")
         raw = self.git("cat-file", "commit", base)
         head, message = raw.split(b"\n\n", 1)
-        for header in (b"gpgsig -----BEGIN PGP SIGNATURE-----\n example", b"encoding ISO-8859-1"):
+        for header, reason in ((b"gpgsig-sha256 -----BEGIN PGP SIGNATURE-----\n example", b"encoding header"),
+                               (b"encoding ISO-8859-1", b"encoding header"),
+                               (b"mergetag object " + base.encode() + b"\n type commit", b"unsupported header"),
+                               (b"gpgsig one\ngpgsig two", b"unsupported header")):
             sha = self.git("hash-object", "-t", "commit", "-w", "--stdin",
                            data=head + b"\n" + header + b"\n\n" + message).decode().strip()
             self.git("update-ref", TIP, sha)
             completed, requests = self.pgh_call("push")
             self.assertEqual(completed.returncode, 1)
-            self.assertIn(b"encoding header", completed.stderr)
+            self.assertIn(reason, completed.stderr)
             self.assertEqual(len(requests), 3)
         self.git("update-ref", TIP, base)
         self.git("update-index", "--add", "--cacheinfo", "160000," + base + ",module")
