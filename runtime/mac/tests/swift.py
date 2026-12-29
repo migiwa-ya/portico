@@ -30,6 +30,10 @@ def compile_test(executable, entry, *, extra=()):
     sources.extend([mac / "tests/Fixtures.swift", entry])
     shapes = {k or "api-key": v for k, v in credential_shapes().items()}
     executable.with_name("shapes.json").write_text(json.dumps(shapes | JOB_SHAPES))
+    compile_sources(executable, sources)
+
+
+def compile_sources(executable, sources):
     subprocess.run(["swiftc", "-swift-version", "5",
                     "-module-cache-path", executable.parent / "cache", *sources, "-o", executable],
                    check=True, timeout=90)
