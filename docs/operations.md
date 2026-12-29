@@ -29,7 +29,7 @@ This enables the specified presets. The bundle also includes declaration files f
 
 ## Prepare a trusted source copy
 
-Use a reviewed source tar archive. From a clone, the source owner can create one with `git --no-replace-objects archive --format=tar --prefix=source/ -o source.tar "$COMMIT"` using the approved full commit ID. A downloaded tar archive needs no Git metadata.
+For manual installation, use a reviewed source tar archive. From a clone, the source owner can create one with `git --no-replace-objects archive --format=tar --prefix=source/ -o source.tar "$COMMIT"` using the approved full commit ID. A downloaded tar archive needs no Git metadata for manual installation. [Automated replacement](#automated-replacement) requires a separate tar without the prefix.
 
 As root, copy the archive to a new root-owned file in a private root-owned directory. Set `ARCHIVE` to its absolute path and `SOURCE_SHA256` to the digest of these exact bytes received independently from the reviewer. Use a root-owned parent chain without symlinks, ACLs or non-root write access. Stop on any failure.
 
@@ -83,9 +83,17 @@ with open(sys.argv[1], "xb") as f:
 
 Check root ownership, directory mode 0700 and regular file mode 0600 with one link. On Linux require group root for both. On Mac use `ls -lde` on both paths to rule out ACLs.
 
-## Replacing a Mac lane deployment
+## Automated replacement
 
-Whoever prepares the deployment rebuilds the stage and communicates the target commit and SHA-256 hash of `review.json`. The person running as root verifies both and follows the [Mac instructions](../setup/mac/README.md) for installation. Before using `setup/mac/redeploy.sh` for replacement, pass the approved launcher as `--python "$PYTHON_BIN"` and check the trusted copy and bootstrap directories. Check the system log to identify the stage that failed.
+On Mac and Linux, rebuild the stage for the approved full commit ID. As the source owner, create the tar without `--prefix` so that `setup/` is at the archive root.
+
+```sh
+git --no-replace-objects archive --format=tar -o source.tar "$COMMIT"
+```
+
+An independent reviewer checks the exact tar and the stage, then sends root the full commit ID and both SHA-256 values over an authenticated channel separate from the source owner. Use `SOURCE_SHA256` for the tar and `APPROVED_SHA256` for `review.json`. Adding a prefix changes the tar digest.
+
+Root runs the reviewed standalone `redeploy.sh` with `--python "$PYTHON_BIN"` and the five arguments `"$COMMIT" "$SOURCE_SHA256" "$APPROVED_SHA256" "$ARCHIVE" "$STAGE"`. Root avoids Git because repository configuration and objects can change the exported bytes. The script hashes a private copy before checking the embedded commit ID and extracting it. Follow the [Mac](../setup/mac/README.md#automated-replacement) or [Linux](../setup/linux/README.md#automated-replacement) instructions for paths, failure checks and recovery.
 
 ## Linux lane deployment
 

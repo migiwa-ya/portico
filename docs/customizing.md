@@ -47,7 +47,7 @@ TMPDIR="$tmp" python3 -B -m unittest discover -t . -s . -p 'test_*.py'
 
 ## Keep your files in a private repository
 
-Commit custom registrations and implementations together in the approved private repository. Automated replacement uses `git archive` and omits uncommitted changes.
+Commit custom registrations and implementations together in the approved private repository. For [automated replacement](operations.md#automated-replacement), the source owner creates an unprefixed tar with `git archive`. It omits uncommitted changes.
 
 Files in `site/` can reveal account names, UIDs, destinations and key reference names. A GitHub fork of a public repository is also public. To keep these files private, create an empty private repository and pull Portico into it instead of forking.
 

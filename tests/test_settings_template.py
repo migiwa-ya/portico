@@ -104,10 +104,12 @@ class TemplateTests(TestCase):
             deploy = Path("presets/openai_image/deploy.py")
             self.assertEqual(deploy in paths, (ROOT / deploy).is_file())
 
-    def test_redeploy_requires_four_arguments(self):
+    def test_redeploy_requires_five_arguments(self):
         for platform in ("mac", "linux"):
             script = ROOT / "setup" / platform / "redeploy.sh"
-            for count in (0, 1, 2, 3, 5):
-                result = subprocess.run(["/bin/sh", script, *(["x"] * count)], capture_output=True)
+            args = ["a" * 40, "b" * 64, "c" * 64, "/source.tar", "/stage", "extra"]
+            for count in (0, 1, 2, 3, 4, 6):
+                command = ["/bin/sh", script, "--python", sys.executable, *args[:count]]
+                result = subprocess.run(command, capture_output=True)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(b"usage:", result.stderr)

@@ -5,7 +5,7 @@ umask 022
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 usage() {
-    echo "usage: redeploy.sh --python <absolute-path> [--trusted <dir>] [--bootstrap <dir>] <commit> <approved-sha256> <source> <stage>" >&2
+    echo "usage: redeploy.sh --python <absolute-path> [--trusted <dir>] [--bootstrap <dir>] <commit> <source-sha256> <approved-sha256> <archive> <stage>" >&2
     exit 1
 }
 fail() { printf '\n!! stopped at: %s\n' "$*" >&2; exit 1; }
@@ -13,7 +13,7 @@ fail() { printf '\n!! stopped at: %s\n' "$*" >&2; exit 1; }
 unset PY seen_trusted seen_bootstrap
 TRUSTED=/usr/local/src/portico
 BOOTSTRAP=/root/portico-bootstrap
-while [ "$#" -gt 4 ]; do
+while [ "$#" -gt 5 ]; do
     [ -n "$2" ] || usage
     case "$1" in
         --python) [ -z "${PY+x}" ] || usage; PY=$2 ;;
@@ -23,13 +23,15 @@ while [ "$#" -gt 4 ]; do
     esac
     shift 2
 done
-[ "$#" -eq 4 ] && [ -n "${PY:-}" ] || usage
+[ "$#" -eq 5 ] && [ -n "${PY:-}" ] || usage
 COMMIT=$1
-APPROVED=$2
-SOURCE=$3
-STAGE=$4
-case "$COMMIT$APPROVED" in *[!0-9a-f]*) usage ;; esac
-[ "${#COMMIT}" -ge 7 ] && [ "${#COMMIT}" -le 40 ] && [ "${#APPROVED}" -eq 64 ] || usage
+SOURCE_SHA256=$2
+APPROVED=$3
+ARCHIVE=$4
+STAGE=$5
+case "$COMMIT$SOURCE_SHA256$APPROVED" in *[!0123456789abcdef]*) usage ;; esac
+[ "${#COMMIT}" -eq 40 ] && [ "${#SOURCE_SHA256}" -eq 64 ] && [ "${#APPROVED}" -eq 64 ] || usage
+case "$ARCHIVE" in /*) ;; *) usage ;; esac
 for path in "$PY" "$TRUSTED" "$BOOTSTRAP"; do
     case "$path/" in *//*|*/./*|*/../*|*[[:cntrl:]]*) usage ;; /*/*) ;; *) usage ;; esac
 done
@@ -51,7 +53,7 @@ protect() {
 protect "$PY"
 [ -f "$PY" ] && [ -x "$PY" ] || fail "invalid Python: $PY"
 protect "$BOOTSTRAP"
-for directory in "$BOOTSTRAP" "$SOURCE" "$STAGE"; do
+for directory in "$BOOTSTRAP" "$STAGE"; do
     case "$directory" in /*) ;; *) fail "expected absolute directory: $directory" ;; esac
     [ -d "$directory" ] || fail "invalid input directory: $directory"
     physical=$(cd -P "$directory" && printf '%s/' "${PWD%/}") || fail "cannot resolve $directory"
@@ -66,24 +68,69 @@ else
     protect "${parent:-/}"
 fi
 
-printf '\n== 1/6 resolve commit %s\n' "$COMMIT"
-git_source() { /usr/bin/git -c safe.directory="$SOURCE" --no-replace-objects -C "$SOURCE" "$@"; }
-FULL=$(git_source rev-parse --verify --quiet "$COMMIT^{commit}") || fail "1/6 resolve commit: $COMMIT in $SOURCE"
-case "$FULL" in *[!0-9a-f]*) fail "1/6 invalid commit: $COMMIT in $SOURCE" ;; esac
-[ "${#FULL}" -eq 40 ] || fail "1/6 invalid commit: $COMMIT in $SOURCE"
-printf '%s\n' "$FULL"
-
-printf '\n== 2/6 extract trusted copy\n'
-WORK=$(mktemp -d "$TRUSTED.work.XXXXXX") || fail "2/6 create workspace: $TRUSTED.work.XXXXXX"
+printf '\n== 1/6 verify source archive for %s\n' "$COMMIT"
+WORK=$(mktemp -d "$TRUSTED.work.XXXXXX") || fail "1/6 create workspace: $TRUSTED.work.XXXXXX"
+trap 'rm -rf "$WORK"' EXIT
+trap 'exit 1' HUP INT TERM
+chmod 0700 "$WORK" || fail "1/6 protect workspace: $WORK"
 printf 'workspace %s\n' "$WORK"
+"$PY" -I -S -B - "$ARCHIVE" "$WORK/source.tar" <<'PYTHON' || fail "1/6 copy regular archive (maximum 128 MiB)"
+import os
+import stat
+import sys
+
+path, copy = sys.argv[1:]
+try:
+    before = os.lstat(path)
+    if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= 128 * 1024 * 1024:
+        sys.exit(1)
+    # A replacement FIFO must not block open. Bound reads even if the file grows.
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY)
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or not os.path.samestat(before, info):
+            sys.exit(1)
+        remaining = before.st_size
+        with open(copy, "xb") as output:
+            while remaining:
+                chunk = source.read(min(remaining, 1024 * 1024))
+                if not chunk:
+                    sys.exit(1)
+                output.write(chunk)
+                remaining -= len(chunk)
+            if source.read(1):
+                sys.exit(1)
+except OSError:
+    sys.exit(1)
+PYTHON
+DIGEST=$(sha256sum < "$WORK/source.tar") || fail "1/6 hash source archive"
+[ "${DIGEST%% *}" = "$SOURCE_SHA256" ] || fail "1/6 source SHA-256 mismatch"
+
+printf '\n== 2/6 inspect and extract trusted copy\n'
 mkdir "$WORK/new" || fail "2/6 create $WORK/new"
-git_source archive --format=tar --output="$WORK/source.tar" "$FULL" || fail "2/6 git archive: $SOURCE to $WORK/source.tar"
-tar --no-same-owner --no-same-permissions -xf "$WORK/source.tar" -C "$WORK/new" || fail "2/6 extract archive: $WORK/source.tar to $WORK/new"
-links=$(find "$WORK/new" -type l -print) || fail "2/6 inspect archive: $WORK/new"
-[ -z "$links" ] || fail "2/6 link in trusted copy: $WORK/new"
+"$PY" -I -S -B - "$WORK/source.tar" "$WORK/new" "$COMMIT" <<'PYTHON' || fail "2/6 invalid source archive or commit"
+import sys
+import tarfile
+
+path, target, commit = sys.argv[1:]
+try:
+    with tarfile.open(path, "r:") as archive:
+        for member in archive:
+            if archive.pax_headers.get("comment") != commit:
+                sys.exit(1)
+            if (member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE)
+                    or member.sparse is not None or member.size < 0 or member.mode & 0o7000
+                    or not member.name or member.name.startswith("/") or ".." in member.name.split("/")):
+                sys.exit(1)
+        # Extract the same parsed entries, without applying archived ownership.
+        archive.extractall(target, members=archive.getmembers(), filter="data")
+except Exception:
+    sys.exit(1)
+PYTHON
+[ -f "$WORK/new/setup/__init__.py" ] && [ -f "$WORK/new/setup/redeploy.py" ] || fail "2/6 missing setup.redeploy"
 rm -f "$WORK/source.tar" "$WORK/new/COMMIT" "$WORK/new/ROOT" || fail "2/6 remove archive or metadata in $WORK"
-printf '%s\n' "$FULL" > "$WORK/new/COMMIT" || fail "2/6 write COMMIT in $WORK/new"
+printf '%s\n' "$COMMIT" > "$WORK/new/COMMIT" || fail "2/6 write COMMIT in $WORK/new"
 chown -hR root:root "$WORK/new" || fail "2/6 chown in $WORK/new"
 chmod -R go-w "$WORK/new" || fail "2/6 chmod in $WORK/new"
 cd "$WORK/new" || fail "2/6 enter $WORK/new"
-exec "$PY" -E -s -B -m setup.redeploy linux "$PY" "$TRUSTED" "$BOOTSTRAP" "$APPROVED" "$SOURCE" "$STAGE"
+exec "$PY" -E -s -B -m setup.redeploy linux "$PY" "$TRUSTED" "$BOOTSTRAP" "$APPROVED" "$ARCHIVE" "$STAGE"
