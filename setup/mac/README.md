@@ -148,7 +148,7 @@ When adding other lanes, follow the [naming rules](../../docs/naming.md) and rem
 
 ## Build and pre-install review
 
-Build from the clean approved source copy. Have an independent reviewer verify the build inputs and artifacts and approve the source archive digest or commit together with the SHA-256 of `review.json`. Bundle verification checks the manifest, payload and regenerated configuration without rebuilding every artifact from Git.
+Build from the clean approved source copy. Have an independent reviewer verify the build inputs and artifacts and approve the SHA-256 values of the source archive and `review.json`. For automated replacement, include the full commit ID too. Bundle verification checks the manifest, payload and regenerated configuration without rebuilding every artifact from Git.
 
 If `file` is the only secret source, use `-` for both final arguments.
 
@@ -331,36 +331,44 @@ printf '%s\n' '{"model":"gemini-3.8-flash","messages":[{"role":"user","content":
 
 ## Replace a deployment
 
-1. Keep the old source, settings, stage, approval value, pinned Python, and key inputs together. Even for key rotation alone, update the inputs and redeploy. If you have a ledger, first complete each preset's shutdown and handover steps. Preserve UIDs and primary GIDs.
+1. Keep the old trusted source, settings, stage, approval value, pinned Python, and key inputs together. For automated recovery, also save the commit ID, unprefixed tar and its approved SHA-256. Even for key rotation alone, update the inputs and redeploy. If you have a ledger, first complete each preset's shutdown and handover steps. Preserve UIDs and primary GIDs.
 2. Build the new version elsewhere. After approval, complete `verify_review bundle`. Verify inputs separately because the review excludes key values and hashes.
 3. Stop new requests. Follow the removal steps below using **the old source, deployment path, and approval value**. Keep the tokens. Switch to the new values and repeat installation, entrance service setup, and checks for everyone. If a step fails after removal, service stays down. Check compatibility with remaining state and ledgers before reinstalling.
 
 ### Recover from a failed replacement
 
-The automated procedure saves the old source in the printed workspace under `old/` until the post-install review finishes. If installation fails at 5/6 and no `review.json` remains, it restores the old source to its original location. Restore service manually. Check for leftovers from removal or rollback and verify ledger compatibility. Restore the old key inputs and repeat the automated procedure with the saved old commit, approval value, worktree, and stage. If the new `review.json` remains, use the trusted new source for removal. If review or removal fails, fix the cause before overwriting anything. Finish with post-install acceptance. The entrance registration points to `portico-gateway`, so do not re-register it when replacing versions.
+The automated procedure saves the old source in the printed workspace under `old/` until the post-install review finishes. If installation fails at 5/6 and no `review.json` remains, it restores the old source to its original location. Restore service manually. Check for leftovers from removal or rollback and verify ledger compatibility. Restore the old key inputs and repeat the automated procedure with the saved commit ID, both approved SHA-256 values, the original unprefixed tar and the matching stage. If the new `review.json` remains, use the trusted new source for removal. If review or removal fails, fix the cause before overwriting anything. Finish with post-install acceptance. The entrance registration points to `portico-gateway`, so do not re-register it when replacing versions.
 
 ### Automated replacement
 
 For an existing manual installation, use automation only if the retained copy matches an independently approved Git commit. In that copy, record its full 40-character commit ID in `COMMIT` and the current absolute deployment path in `ROOT` as root (one line each, no links or non-root write access). Check existing records before proceeding. For an archive without a verified commit, use manual replacement.
 
+As the source owner, set `COMMIT` to the full 40-character lowercase hexadecimal commit ID. Keep `setup/` at the archive root. The [manual procedure](../../docs/operations.md#prepare-a-trusted-source-copy) uses a `source/` prefix and produces a different digest.
+
+```sh
+git --no-replace-objects archive --format=tar -o source.tar "$COMMIT"
+```
+
+Root never runs Git against the owner's repository. Local configuration and objects can affect the exported bytes even for a pinned commit. Obtain `COMMIT`, `SOURCE_SHA256` for the exact tar and `APPROVED_SHA256` for the stage's `review.json` from an independent reviewer over an authenticated channel separate from the source owner. Use 64 lowercase hex digits for each digest.
+
 Root reviews the approved `setup/mac/redeploy.sh` and saves it at the root-controlled path `/private/var/root/portico-redeploy.sh`.
 
 ```sh
 sudo /bin/sh /private/var/root/portico-redeploy.sh --python "$PYTHON_BIN" \
-  "$COMMIT" "$APPROVED_SHA256" "$SOURCE" "$STAGE"
+  "$COMMIT" "$SOURCE_SHA256" "$APPROVED_SHA256" "$ARCHIVE" "$STAGE"
 ```
 
-Pass the approved framework launcher and the four positional arguments. Use the approved commit, the independently approved SHA-256 of `review.json`, the Git worktree and the reviewed stage. Before the commit, optionally add `--trusted /usr/local/src/portico` and `--bootstrap /var/root/portico-bootstrap` with your own directory paths. The paths shown are the defaults. Use absolute paths. Only root may own or write the interpreter, trusted copy, bootstrap directory and their ancestors. Avoid symlinks and parent traversal in these paths. Prepare the trusted parent first and reuse the same trusted location on every update.
+Pass the approved framework launcher with `--python` and supply all five positional arguments. Before the commit, optionally add `--trusted /usr/local/src/portico` and `--bootstrap /var/root/portico-bootstrap` with your own directory paths. The paths shown are the defaults. Use absolute paths. Only root may own or write the interpreter, trusted copy, bootstrap directory and their ancestors. Avoid symlinks and parent traversal in these paths. Prepare the trusted parent first and reuse the same trusted location on every update.
 
-A regular user can prepare and own both `SOURCE` (the Git checkout) and `STAGE` (the reviewed bundle). Both directories must exist. Their ancestors may be symlinks. Keep both outside the trusted copy and deployment, with no overlap in either direction after resolving links. Keep the trusted copy separate from Python and bootstrap inputs too.
+Set `ARCHIVE` to the absolute path of a regular tar file up to 128 MiB and `STAGE` to the absolute path of the reviewed bundle directory. A regular user may own both. Their ancestors may be symlinks. Keep both outside the trusted copy and deployment. The stage must not contain either directory. Keep the trusted copy separate from Python and bootstrap inputs too.
 
-Read the reason after `!! stopped at:`. The old deployment keeps running through step 3.
+Read the reason after `!! stopped at:`. The old deployment keeps running through step 3. Failures in steps 1 and 2 remove the temporary workspace.
 
 | Step | Action | What to check if it stops |
 | --- | --- | --- |
 | Before 1/6 | Check paths and permissions. | Inspect the reported path, its ancestors and the trusted parent. |
-| 1/6 | Resolve the approved commit. | Check that the ID identifies one commit in the local checkout. |
-| 2/6 | Extract the commit into a fresh workspace and record `COMMIT`. | Check free space, permissions and the archive for symlinks. Inspect the printed workspace before cleanup. |
+| 1/6 | Copy the tar into a private workspace and check the copy against `SOURCE_SHA256`. | Check file type, size, free space and the independently approved digest. Reject a mismatch. |
+| 2/6 | Check the global pax `comment` against `COMMIT`, inspect all entries, extract and record `COMMIT`. | Use an unprefixed tar from the approved commit. Allow only regular files and directories with relative paths, no `..` components and no special permission bits. |
 | 3/6 | Verify the bundle before reading its destination. Check the trusted copy, Python, key inputs and retained state. | Match the stage and approval to the commit. Check the Python path and hash and the reported input condition. Restore the installed version’s trusted copy if needed. If only `ROOT` is missing, write the current deployment’s absolute path into `ROOT` beside `COMMIT` as root. For `retained session identity conflict`, the reported ledger belongs to a lane name that is no longer configured but its UID is still in use, for example after renaming a lane. Confirm that nothing needs the old ledger, then move that directory out of the deployment as root and retry. |
 | 4/6 | Skip removal on first install. Otherwise compare the displayed commit with the installation record and check the dry run. Enter exactly `y` only if both match. | Declining leaves the deployment unchanged. If removal started, check for leftover resources and retained state before retrying. |
 | 5/6 | Switch trusted copies and install. | Check rollback, `review.json` and `old/` in the printed workspace. Follow [recovery](#recover-from-a-failed-replacement). |

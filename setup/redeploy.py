@@ -13,12 +13,15 @@ from lanes.presets import using
 from setup.common.admin import BootstrapError
 
 
+def contains(directory, path):
+    # Also catch aliases on case-insensitive filesystems.
+    return path.is_relative_to(directory) or (directory.exists() and any(
+        p.exists() and directory.samefile(p) for p in (path, *path.parents)))
+
+
 def overlap(left, right):
     left, right = left.resolve(), right.resolve()
-    # Also catch aliases on case-insensitive filesystems.
-    return (left.is_relative_to(right) or right.is_relative_to(left)
-            or any(left.exists() and p.exists() and left.samefile(p) for p in (right, *right.parents))
-            or any(right.exists() and p.exists() and right.samefile(p) for p in left.parents))
+    return contains(left, right) or contains(right, left)
 
 
 def previous_copy(trusted, platform, root):
@@ -47,7 +50,7 @@ def raise_error(error):
     raise error
 
 
-def preflight(platform, python, trusted, bootstrap, approved, source, stage):
+def preflight(platform, python, trusted, bootstrap, approved, archive, stage):
     if platform == "mac":
         from setup.mac import admin, install, verify_review
     else:
@@ -62,7 +65,12 @@ def preflight(platform, python, trusted, bootstrap, approved, source, stage):
             raise ValueError("invalid destination")
         if overlap(trusted, root):
             raise ValueError(f"trusted copy {trusted} overlaps {root}")
-        for path in (source, stage, bootstrap, python):
+        # Only the archive's location matters after the private copy has been made.
+        parent = archive.parent.resolve()
+        for directory in (trusted, root):
+            if contains(directory.resolve(), parent):
+                raise ValueError(f"{directory} overlaps {archive}")
+        for path in (stage, bootstrap, python):
             if overlap(trusted, path):
                 raise ValueError(f"trusted copy {trusted} overlaps {path}")
             if overlap(root, path):
@@ -107,7 +115,7 @@ def preflight(platform, python, trusted, bootstrap, approved, source, stage):
     return root, previous, manifest, install
 
 
-def replace(platform, python, trusted, bootstrap, approved, source, stage):
+def replace(platform, python, trusted, bootstrap, approved, archive, stage):
     new = Path.cwd()
     work = new.parent
     old = work / "old"
@@ -122,7 +130,7 @@ def replace(platform, python, trusted, bootstrap, approved, source, stage):
         if (new.name != "new" or work.parent != trusted.parent or not work.name.startswith(trusted.name + ".work.")
                 or os.path.lexists(old) or not (new / "COMMIT").is_file()):
             raise ValueError("unexpected replacement workspace")
-        root, previous, manifest, install = preflight(platform, python, trusted, bootstrap, approved, source, stage)
+        root, previous, manifest, install = preflight(platform, python, trusted, bootstrap, approved, archive, stage)
         with (new / "ROOT").open("x") as record:
             print(root, file=record)
         commit = (new / "COMMIT").read_text().strip()
@@ -177,5 +185,5 @@ def replace(platform, python, trusted, bootstrap, approved, source, stage):
 
 
 if __name__ == "__main__":
-    _, platform, python, trusted, bootstrap, approved, source, stage = sys.argv
-    replace(platform, Path(python), Path(trusted), Path(bootstrap), approved, Path(source), Path(stage))
+    _, platform, python, trusted, bootstrap, approved, archive, stage = sys.argv
+    replace(platform, Path(python), Path(trusted), Path(bootstrap), approved, Path(archive), Path(stage))
