@@ -97,16 +97,19 @@ def session_read_paths(base, interpreter):
 
 def seccomp_instructions(profile="worker"):
     """Classic BPF, explicitly checking audit arch and rejecting x32 ABI."""
-    load, equal, bitset, ret = 0x20, 0x15, 0x45, 0x06
+    load, equal, greater, bitset, ret = 0x20, 0x15, 0x25, 0x45, 0x06
     allow, deny, kill = 0x7fff0000, 0x50000 | errno.EPERM, 0x80000000
     code = [(load, 0, 0, 4), (equal, 1, 0, 0xc000003e), (ret, 0, 0, kill),
             (load, 0, 0, 0), (bitset, 0, 1, 0x40000000), (ret, 0, 0, kill)]
+    # Report later syscalls as absent so libc can use its older-kernel fallbacks.
+    code.extend([(greater, 0, 1, 469), (ret, 0, 0, 0x50000 | errno.ENOSYS)])
     # io_uring bypasses ordinary syscall filters. Block tracing, namespace and
     # metadata mutations (not mediated by Landlock ABI 7), and group escape.
     forbidden = {101, 165, 166, 155, 161, 272, 308, 310, 311, 425, 426, 427,
                  90, 91, 92, 93, 94, 133, 259, 260, 268, 452,
                  112, 109, 250, 248, 249, 175, 176, 246, 313, 321, 323,
-                 132, 235, 280, 188, 189, 190, 198, 199, 200, 434, 438}  # pidfd_open/getfd
+                 132, 235, 280, 188, 189, 190, 197, 198, 199, 200, 434, 438,
+                 463, 466, 469}  # setxattrat, removexattrat, file_setattr
     if profile not in ("worker", "intake", "service", "launcher", "offline", "fetch"):
         raise ValueError("unknown sandbox profile")
     spawning = profile in ("launcher", "offline", "fetch")

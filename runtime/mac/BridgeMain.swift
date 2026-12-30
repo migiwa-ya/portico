@@ -47,37 +47,19 @@ private func activate(_ name: String) throws -> Int32 {
             defer { close(control) }
             let credential = try activate("WorkerKey")
             defer { close(credential) }
-            var listeners = [pollfd(fd: control, events: Int16(POLLIN), revents: 0),
-                             pollfd(fd: credential, events: Int16(POLLIN), revents: 0)]
-            for listener in listeners {
-                guard fcntl(listener.fd, F_SETFL, O_NONBLOCK) == 0 else { throw WireError.unavailable }
-            }
-            var readyListeners: [Int32] = []
+            try WorkerBridge.prepare(control)
+            try WorkerBridge.prepare(credential)
+            var first = control
             while true {
-                var timeout: Int32 = -1
-                try bridge.handleBatch(next: {
-                    while true {
-                        if readyListeners.isEmpty {
-                            let ready = poll(&listeners, nfds_t(listeners.count), timeout)
-                            if ready < 0 && errno == EINTR { continue }
-                            guard ready >= 0 else { throw WireError.unavailable }
-                            if ready == 0 { return nil }
-                            if listeners.contains(where: { $0.revents & Int16(POLLERR | POLLHUP | POLLNVAL) != 0 }) {
-                                throw WireError.unavailable
-                            }
-                            readyListeners = listeners.filter { $0.revents & Int16(POLLIN) != 0 }.map { $0.fd }
-                            if readyListeners.isEmpty { continue }
-                        }
-                        let listener = readyListeners.removeFirst()
+                try bridge.handleBatch(listeners: [control, credential], next: {
+                    for _ in 0..<2 {
+                        let listener = first
+                        first = listener == control ? credential : control
                         let fd = accept(listener, nil, nil)
-                        if fd < 0 {
-                            if errno == EINTR { readyListeners.insert(listener, at: 0) }
-                            else if errno != EAGAIN { recordBridge(.bridge_accept_failed) }
-                            continue
-                        }
-                        timeout = 0
-                        return (fd, listener == control ? .control : .credential)
+                        if fd >= 0 { return (fd, listener == control ? .control : .credential) }
+                        if errno != EAGAIN && errno != EINTR { recordBridge(.bridge_accept_failed) }
                     }
+                    return nil
                 }) { uid, item, budget in
                     guard let row = credentials[uid] else { return nil }
                     return item.source.resolve(uid: bridgeUID, gid: bridgeUID, budget: budget,

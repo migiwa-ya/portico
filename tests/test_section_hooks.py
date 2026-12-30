@@ -136,6 +136,11 @@ class SectionTests(TestCase):
                     rule = f"meta skuid {uid} {family} daddr {{ {host} }} {protocol} dport 53 accept"
                     self.assertLess(rules.index(rule), drop)
         self.assertEqual(rules.count("dport 53 accept"), 8)
+        for supplemental in (True, False):
+            intent = replace(relay, exclusive=True, supplemental=supplemental)
+            policy = nftables.render_rules([1, 2], 4, servers, [], lane_destinations=scoped, intents=[intent])
+            self.assertIn('oifname "lo" ip daddr 127.0.0.1 tcp dport 443 drop', policy)
+            self.assertEqual("meta skuid 1 ip daddr { 127.0.0.53 } udp dport 53 accept" in policy, supplemental)
         self.assertLess(rules.index("meta skuid 2 fib daddr type local drop"),
                         rules.index("meta skuid 2 tcp dport 443 accept"))
         for host in ("0.0.0.0", "::", "224.0.0.1", "ff02::1", "fe80::1%lo", "::ffff:127.0.0.1"):
@@ -208,7 +213,7 @@ class SectionTests(TestCase):
             with self.assertRaises(ValueError):
                 render(raw)
         for changes in (dict(uid=1), dict(uid=4), dict(uid=0), dict(uid=True), dict(uid=2**32),
-                        dict(client=True), dict(client=5), dict(exclusive=((1, address),)),
+                        dict(client=True), dict(client=5), dict(supplemental=1), dict(exclusive=((1, address),)),
                         dict(exclusive=((2, address),)), dict(listen=("0.0.0.0", 443)),
                         dict(listen=("127.0.0.1", 65536)), dict(resolvers=[]), dict(public_https=1),
                         dict(allow=("127.0.0.1",)), dict(allow=("10.0.0.1",)), dict(allow=("broken",)),

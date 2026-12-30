@@ -46,15 +46,20 @@ struct WorkerPeer {
         valid && path == executable && teamID == self.teamID
     }
 
-    func authenticatedUID(_ fd: Int32, laneUIDs: Set<uid_t>, record: (BridgeEvent) -> Void = recordBridge) -> uid_t? {
+    static func auditToken(_ fd: Int32) -> audit_token_t? {
         var token = audit_token_t()
         var size = socklen_t(MemoryLayout.size(ofValue: token))
         guard getsockopt(fd, 0, 0x006, &token, &size) == 0,
-              size == MemoryLayout.size(ofValue: token) else { record(.bridge_peer_uid_failed); return nil }
+              size == MemoryLayout.size(ofValue: token) else { return nil }
+        return token
+    }
+
+    func authenticatedUID(_ fd: Int32, laneUIDs: Set<uid_t>, record: (BridgeEvent) -> Void = recordBridge) -> uid_t? {
+        guard var token = Self.auditToken(fd) else { record(.bridge_peer_uid_failed); return nil }
         let uid = token.val.1
         guard uid != 0, laneUIDs.contains(uid) else { record(.bridge_peer_uid_failed); return nil }
 
-        let attributes = [kSecGuestAttributeAudit as String: Data(bytes: &token, count: Int(size))]
+        let attributes = [kSecGuestAttributeAudit as String: Data(bytes: &token, count: MemoryLayout<audit_token_t>.size)]
         var code: SecCode?
         guard SecCodeCopyGuestWithAttributes(nil, attributes as CFDictionary, [], &code) == errSecSuccess,
               let code else { record(.bridge_peer_signature_failed); return nil }

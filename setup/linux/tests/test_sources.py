@@ -81,6 +81,45 @@ class SecretSources(TestCase):
         with self.assertRaisesRegex(ValueError, "unreviewed"):
             verify_review.bundle(self.stage, approved)
 
+    def test_system_services_hide_wsl_and_set_bridge_backlogs(self):
+        settings = fixture("linux-public")
+        require_presets(*settings["presets"])
+        files = verify_review.approved_files(settings)
+        root = settings["root"]
+        label = settings["label"]
+        for name, (_, data) in files.items():
+            if name.endswith(".service") and b"NoNewPrivileges=yes" in data:
+                self.assertIn(b"InaccessiblePaths=-/run/WSL\n", data, name)
+        relay = files[f"systemd/{label}-colab-egress.service"][1].decode()
+        paths = [path for line in relay.splitlines() if line.startswith("InaccessiblePaths=")
+                 for path in line.split("=")[1].split()]
+        private = [f"-{root}/{part}" for part in ("state", "jobs", "secrets", "run/keys")]
+        self.assertCountEqual(paths, ["-/run/WSL", *private])
+        for endpoint in ("control", "key"):
+            self.assertIn(b"Backlog=4096\n", files[f"systemd/{label}-{endpoint}.socket"][1])
+
+    def test_only_colab_lane_can_reach_the_proxy(self):
+        settings = fixture("linux-public")
+        require_presets(*settings["presets"])
+        files = verify_review.approved_files(settings)
+        rules = files["portico.nft"][1].decode()
+        lane = settings["accounts"]["colab-gpu"]["uid"]
+        listener = 'oifname "lo" ip daddr 127.0.0.1 tcp dport 443'
+        self.assertIn(f"    meta skuid {lane} {listener} accept\n    {listener} drop\n", rules)
+        self.assertLess(rules.index(listener + " drop"), rules.index("tcp dport 443 accept comment"))
+        self.assertFalse(any(f"meta skuid {lane} " in line and "dport 53 " in line for line in rules.splitlines()))
+        self.assertIn("colaboratory.googleapis.com:443", rules)
+        self.assertIn("oauth2.googleapis.com:443", rules)
+
+    def test_installed_checks_loaded_paths_even_for_idle_services(self):
+        name = "portico-t-sweep-fixture.service"
+        manifest = dict(settings=self.value, files=["systemd/" + name])
+        self.root.mkdir()
+        (self.root / "enabled-lanes.json").write_text("[]")
+        with patch.object(admin, "run", side_effect=[str(admin.UNITS / name), "", "-/other"]), \
+                self.assertRaisesRegex(verify_review.UnitStateError, "InaccessiblePaths"):
+            verify_review.verify_live(self.root, manifest)
+
     def test_protected_copy(self):
         self.enterContext(patch.dict(os.environ, CREDENTIALS_DIRECTORY=str(self.base)))
         row = {"binding": dict(kind="file", name="fixture")}

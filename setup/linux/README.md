@@ -318,6 +318,8 @@ Install as root only if the check passes.
 "$PYTHON_BIN" -B -m setup.linux.install "$STAGE" "$APPROVED_SHA256" "$BOOTSTRAP_DIR"
 ```
 
+Check `InaccessiblePaths=-/run/WSL` in the bridge, lane, relay and sweep services. The leading `-` permits hosts without this directory. Nonempty `InaccessiblePaths` lines accumulate, so the relay also hides state, jobs, secrets and key sockets.
+
 Before creating accounts, installation runs `/usr/bin/systemd-analyze verify` on the reviewed units together. Automated replacement also runs this check before removal. A failed command or a diagnostic identifying a generated unit file stops the operation. This checks the local parser's recognition of directives such as `LoadCredential`, `FileDescriptorName` and isolation settings. It cannot prove runtime enforcement.
 
 Use IDs from 1 through 4294967294. Reserve each dedicated UID as its primary GID too. Other accounts must not use these primary GIDs. Connection groups cannot use `docker`, `wheel`, `sudo`, `adm`, `lxd`, `libvirt` or `disk`, even if those groups are absent.
@@ -333,7 +335,7 @@ As root, review the final installation from the trusted source. Code copied from
 "$PYTHON_BIN" -B -m setup.linux.verify_review installed "$PORTICO_ROOT" "$APPROVED_SHA256"
 ```
 
-`verify_review installed` checks actual Portico unit registrations, absence of extra drop-ins, cleanup drop-in locations and contents, active sockets, ownership/GID/mode, dedicated nft table rules, pinned Python, stdlib, shared libraries, dedicated accounts, and key file metadata. Review output excludes key file contents.
+`verify_review installed` checks actual Portico unit registrations, the loaded `/run/WSL` restriction, absence of extra drop-ins, cleanup drop-in locations and contents, active sockets, ownership/GID/mode, dedicated nft table rules, pinned Python, stdlib, shared libraries, dedicated accounts, and key file metadata. Review output excludes key file contents.
 
 Running services use the key copies they received at startup. Replacing external inputs alone has no effect.
 
@@ -522,7 +524,7 @@ Only after a successful query, restart all sockets, the key bridge, the Colab pr
 
 Each caller runs `systemctl --user restart "$LABEL-gateway.service"` in their own session. Root reruns `nft list tables` and `verify_review installed` to check the table and startup state.
 
-Immediately after a normal reboot, the socket-activated key bridge, lanes with enabled seats (such as `gemini-api` and `opencode-go-api`), and the Colab proxy (if deployed) may remain `inactive` until the first request. Even with active sockets, `verify_review installed` fails if these services have yet to start. It prints one line per unit that fails startup checks to stderr in name order and exits with code 1. Each line shows only failed fields, in the order `active=<is-active result>`, `enabled=<is-enabled result>`. For the Gemini example, expect lines such as these.
+Immediately after a normal reboot, the socket-activated key bridge, lanes with enabled seats (such as `gemini-api` and `opencode-go-api`), and the Colab proxy (if deployed) may remain `inactive` until the first request. Even with active sockets, `verify_review installed` fails if these services have yet to start. It reports failed checks to stderr in unit name order and exits with code 1. A missing path restriction reports `InaccessiblePaths`. Startup checks show only failed fields, in the order `active=<is-active result>`, `enabled=<is-enabled result>`. For the Gemini example, expect lines such as these.
 
 ```text
 unit mismatch: portico-main-bridge.service active=inactive

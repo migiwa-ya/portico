@@ -339,6 +339,7 @@ def verify_live(root, manifest):
     active_services.update(service for _, service in activation_order(settings))
 
     boot = sections.boot_services(settings)
+    firewall = {settings["label"] + "-nftables.service", nftables_check_units(settings["label"])[0]}
 
     def query(unit, property):
         return admin.run(admin.SYSTEMCTL, "show", f"--property={property}", "--value", unit).strip()
@@ -351,6 +352,10 @@ def verify_live(root, manifest):
         dropins = query(unit, "DropInPaths")
         if dropins:
             raise ValueError("unreviewed systemd drop-in")
+        if unit.endswith(".service") and unit not in firewall:
+            hidden = query(unit, "InaccessiblePaths").split()
+            if not {"/run/WSL", "-/run/WSL"}.intersection(hidden):
+                mismatches.append(f"unit mismatch: {unit} InaccessiblePaths")
         if unit in boot or unit.endswith((".socket", ".timer", "-nftables.service")):
             checks = ("active", "enabled")
         elif unit in active_services:

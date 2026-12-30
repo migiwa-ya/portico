@@ -52,13 +52,14 @@ def _dns_rules(uid, addresses):
 
 @dataclass(frozen=True)
 class RelayIntent:
-    """Exclusive listeners keep client DNS and reject all other local UIDs."""
+    """Exclusive listeners reject other local UIDs. Supplemental relays preserve client DNS."""
 
     uid: int
     resolvers: list
     client: int
     listen: tuple
     exclusive: bool = False
+    supplemental: bool = False
     public_https: bool = False
     allow: tuple = ()
     block: tuple = ()
@@ -82,7 +83,8 @@ def _validate_intents(intents, uids, scoped, ports):
     for intent in intents:
         if (not isinstance(intent, RelayIntent) or type(intent.uid) is not int
                 or not 0 < intent.uid < 2**32 - 1 or intent.uid in dedicated
-                or type(intent.public_https) is not bool or type(intent.exclusive) is not bool):
+                or type(intent.public_https) is not bool or type(intent.exclusive) is not bool
+                or type(intent.supplemental) is not bool):
             raise ValueError("invalid relay identity or policy")
         dedicated.add(intent.uid)
         uid, endpoint = intent.client, intent.listen
@@ -109,7 +111,7 @@ def _validate_intents(intents, uids, scoped, ports):
 def _proxy_rules(intent, scoped):
     uid = intent.uid
     scope = f"    meta skuid {uid}"
-    destinations = scoped.values() if intent.exclusive else (scoped[intent.client],)
+    destinations = scoped.values() if intent.supplemental else (scoped[intent.client],)
     fixed = {ip for hosts in destinations for values in hosts.values() for ip in _addresses(values)}
     fixed.update(map(ip_address, intent.block))
     resolvers = sorted(resolver_addresses(intent.resolvers), key=lambda ip: (ip.version, int(ip)))
@@ -182,7 +184,7 @@ def render_rules(lane_uids, bridge_uid, resolvers, destinations, *, table="porti
             or any(type(row) is not dict or not row for row in lane_destinations.values())):
         raise ValueError("invalid scoped lane identities")
     _validate_intents(intents, [bridge_uid, *uids], clients & lane_destinations.keys(), ports)
-    primary = {intent.client: intent.listen for intent in intents if not intent.exclusive}
+    no_dns = {intent.client for intent in intents if not intent.supplemental}
     resolver_ips = sorted(resolver_addresses(resolvers), key=lambda ip: (ip.version, int(ip)))
     bridge_ips = [address for values in destinations for address in _addresses(values)]
     lines = [f"table inet {table} {{", "  chain output {",
@@ -193,18 +195,16 @@ def render_rules(lane_uids, bridge_uid, resolvers, destinations, *, table="porti
                   f"{scope} tcp sport {port} ct direction reply ct state established accept",
                   f'    oifname "lo" tcp dport {port} drop']
     for intent in intents:
+        uid, (host, port) = intent.client, intent.listen
+        match = f'oifname "lo" ip daddr {host} tcp dport {port}'
+        lines.append(f"    meta skuid {uid} {match} accept")
         if intent.exclusive:
-            uid, (host, port) = intent.client, intent.listen
-            match = f'oifname "lo" ip daddr {host} tcp dport {port}'
-            lines.extend([f"    meta skuid {uid} {match} accept", f"    {match} drop"])
+            lines.append(f"    {match} drop")
     for uid in [*sorted(uids), bridge_uid]:
         if uid in offline or (uid == bridge_uid and not bridge_ips):
             lines.append(f"    meta skuid {uid} drop")
             continue
-        if uid in primary:
-            host, port = primary[uid]
-            lines.append(f'    meta skuid {uid} oifname "lo" ip daddr {host} tcp dport {port} accept')
-        else:
+        if uid not in no_dns:
             lines.extend(_dns_rules(uid, resolver_ips))
         if uid in fixed or (uid != bridge_uid and uid not in lane_destinations):
             lines.append(f"    meta skuid {uid} fib daddr type local drop")

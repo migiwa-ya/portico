@@ -15,6 +15,7 @@ import Foundation
             }
         }
         precondition(bound == 0 && listen(listener, 1) == 0)
+        try WorkerBridge.prepare(listener)
         let child = Process()
         child.executableURL = URL(fileURLWithPath: launcher)
         child.arguments = ["-I", "-B", "-c",
@@ -110,7 +111,7 @@ import Foundation
                                           "operation": "first.passthrough"], capacity: 12),
             other: credential(api, callers: [501: overrideItem]),
             streamUID: credential(fixtureShape("oauth-refresh"), values: streamJob, capacity: 2)
-        ], authenticate: { fd, laneUIDs, _ in
+        ], identify: { peers[$0] }, authenticate: { fd, laneUIDs, _ in
             authenticated += 1
             guard let uid = peers.removeValue(forKey: fd), laneUIDs.contains(uid) else { return nil }
             return uid
@@ -208,7 +209,46 @@ import Foundation
         }
         try expect(shortLease, Data([1]))
         try expect(tooLate, Data())
-        precondition(authenticated == clients.count)
+        precondition(authenticated == clients.count - 1)  // The unknown UID never reaches signature checks.
+
+        let idle = (0..<17).map { _ -> Int32 in
+            var sockets = [Int32](repeating: -1, count: 2)
+            precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0)
+            peers[sockets[0]] = uid
+            queue.append((sockets[0], .control))
+            clients.append(sockets[1])
+            return sockets[1]
+        }
+        var end = expiry.bigEndian
+        let body = Data([82]) + withUnsafeBytes(of: &end) { Data($0) } + payload(0)
+        var size = UInt32(body.count).bigEndian
+        let wire = withUnsafeBytes(of: &size) { Data($0) } + body
+        try sendBytes(idle[0], data: wire.prefix(2), budget: Budget(milliseconds: 500))
+        try sendBytes(idle[1], data: wire, budget: Budget(milliseconds: 500))
+        try sendBytes(idle[2], data: wire.dropLast(), budget: Budget(milliseconds: 500))
+        let prompt = try request(71, otherAssignment, as: other, expires: Budget(milliseconds: 600).end)
+        let promptKey = try request(75, otherAssignment, as: other)
+        try bridge.handleBatch(next: next, record: { _ in }) { reader, _, _ in
+            precondition(reader == other)
+            return Secret(second)
+        }
+        try expect(prompt, Data([1]))
+        try expect(promptKey, keyFrame(second))
+        try expect(idle[16], Data())
+        try sendBytes(idle[0], data: wire.dropFirst(2), budget: Budget(milliseconds: 500))
+        precondition(shutdown(idle[0], SHUT_WR) == 0)
+        try sendBytes(idle[1], data: Data([1]), budget: Budget(milliseconds: 500))
+        precondition(shutdown(idle[1], SHUT_WR) == 0)
+        for client in idle[3..<16] { precondition(shutdown(client, SHUT_WR) == 0) }
+        try bridge.handleBatch(next: next, record: { _ in }) { _, _, _ in preconditionFailure() }
+        try expect(idle[0], Data([1]))
+        try expect(idle[1], Data())
+        // A quiet listener must wake for the incomplete frame.
+        var quiet = [Int32](repeating: -1, count: 2)
+        precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &quiet) == 0)
+        defer { for fd in quiet { close(fd) } }
+        try bridge.handleBatch(listeners: [quiet[0]], next: next, record: { _ in }) { _, _, _ in preconditionFailure() }
+        for client in idle[2..<16] { try expect(client, Data()) }
 
         // A rejected value and an unavailable source have distinct wire results
         // only on the two lanes with a zero-frame policy.
@@ -219,7 +259,7 @@ import Foundation
                 (id == other ? api : fixtureShape("sample-config"))
             for available in [true, false] {
                 var test = WorkerBridge(credentials: [id: credential(shape, empty: empty)],
-                                        authenticate: { fd, _, _ in peers[fd] })
+                                        identify: { peers[$0] }, authenticate: { fd, _, _ in peers[fd] })
                 let grant = try request(71, assignment, as: id)
                 let key = try request(75, assignment, as: id)
                 try test.handleBatch(next: next, record: { _ in }) { _, _, _ in
@@ -232,7 +272,7 @@ import Foundation
 
         var verifier = WorkerBridge(credentials: [
             453: credential(fixtureShape("sample-verify"), values: ["lane_id": "sample-verify"], exact: true)
-        ], authenticate: { fd, _, _ in peers[fd] })
+        ], identify: { peers[$0] }, authenticate: { fd, _, _ in peers[fd] })
         let job = json(["lane_id": "sample-verify", "request_id": "test", "expires_at": 123])
         let wrong = try request(71, json(["lane_id": "sample-publish", "request_id": "test",
                                          "expires_at": 123]), as: 453)
@@ -250,7 +290,7 @@ import Foundation
 
         var processor = WorkerBridge(credentials: [
             454: credential(fixtureShape("sample-process"), values: ["lane_id": "sample-process"], exact: true)
-        ], authenticate: { fd, _, _ in peers[fd] })
+        ], identify: { peers[$0] }, authenticate: { fd, _, _ in peers[fd] })
         let processAssignment = json(["lane_id": "sample-process", "request_id": "test", "expires_at": 123])
         let rejected = try request(71, job, as: 454)
         let grant = try request(71, processAssignment, as: 454)
@@ -342,25 +382,21 @@ import Foundation
         }
         var sockets = [Int32](repeating: -1, count: 2)
         precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0)
-        defer { for fd in sockets { close(fd) } }
+        defer { close(sockets[1]) }
         let peer = WorkerPeer(executable: "/approved/Python", teamID: "ABCDE12345")
         precondition(peer.authenticatedUID(sockets[0], laneUIDs: [geteuid()]) == nil)
         let row = LaneCredential(binding: SecretReference(try FileSource("test")), credentialShape: fixtureShape("api-key", ["prefix": "synthetic-"]),
                                  callerItems: [:], concurrency: 1, maximumLease: 1, assignment: AssignmentRule(values: [:], keys: nil),
                                  job: nil, onInvalid: .eof)
         var bridge = WorkerBridge(credentials: [geteuid(): row], authenticate: peer.authenticatedUID)
-        var resolved = false
-        do {
-            try bridge.handle(sockets[0], endpoint: .credential) { _, _, _ in
-                resolved = true
-                return Secret("synthetic-test-value")
-            }
+        try sendFrame(sockets[1], data: Data(repeating: 75, count: 10), budget: Budget(milliseconds: 500))
+        precondition(shutdown(sockets[1], SHUT_WR) == 0)
+        var incoming = [(sockets[0], WorkerBridge.Endpoint.credential)].makeIterator()
+        try bridge.handleBatch(next: { incoming.next() }) { _, _, _ in
             preconditionFailure("unapproved executable reached credential endpoint")
-        } catch WireError.unavailable {
-            precondition(!resolved)
-            var byte: UInt8 = 0
-            precondition(recv(sockets[1], &byte, 1, MSG_DONTWAIT) == -1 && errno == EAGAIN)
         }
+        var byte: UInt8 = 0
+        precondition(recv(sockets[1], &byte, 1, MSG_DONTWAIT) == 0)
         precondition(peer.accepts(path: "/approved/Python", teamID: "ABCDE12345", valid: true))
         precondition(!peer.accepts(path: "/other/Python", teamID: "ABCDE12345", valid: true))
         precondition(!peer.accepts(path: "/approved/Python", teamID: "WRONG12345", valid: true))
