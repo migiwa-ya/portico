@@ -529,8 +529,9 @@ class JevTests(TestCase):
             def validate(job):
                 self.assertEqual((job.lane_id, job.operation, job.seat), (LANE, OPERATION, MODEL))
 
-            daemon = LaneDaemon(LANE, 430, {str(os.geteuid()): {"seats": [MODEL]}}, launch=launch, validate=validate,
-                                maximum_seconds=5, snapshot=self.snapshot)
+            with patch("runtime.mac.lane_daemon.caller_uid", lambda channel: os.geteuid()):
+                daemon = LaneDaemon(LANE, 430, {str(os.geteuid()): {"seats": [MODEL]}}, launch=launch,
+                                    validate=validate, maximum_seconds=5, snapshot=self.snapshot)
             with entry, peer, patch("runtime.mac.lane_daemon.peer_uid", side_effect=lambda channel: 0 if channel is entry_mock else os.geteuid()), \
                     patch("runtime.common.cli_entry.source_snapshot", return_value=source_snapshot()), \
                     patch("runtime.common.lane_daemon.socket") as socket_factory, \
