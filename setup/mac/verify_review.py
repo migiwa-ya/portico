@@ -8,6 +8,7 @@ from pathlib import Path
 import plistlib
 import grp
 import pwd
+import socket
 import stat
 import subprocess
 
@@ -238,7 +239,7 @@ _REASONS = {
     "dedicated account configuration mismatch", "installed account identity mismatch",
     "unexpected private group member", "invalid credential bindings group",
     "invalid Python framework executable path", "invalid approved Python release",
-    "invalid launchd socket", "invalid session directory metadata",
+    "invalid launchd socket", "launchd port not listening", "invalid session directory metadata",
     "manifest SHA-256 mismatch",
     "manifest belongs to another installation", "runner UID is missing from its socket group",
     "unexpected file type or mode", "unexpected member of intake socket group",
@@ -330,6 +331,14 @@ def _verify(args):
                 job = plistlib.loads((JOBS / Path(name).name).read_bytes())
                 run("/bin/launchctl", "print", "system/" + job["Label"])
                 for policy in job.get("Sockets", {}).values():
+                    if "SockPathName" not in policy:
+                        # launchd holds a gateway's loopback port even while its process is down.
+                        address = policy["SockNodeName"], int(policy["SockServiceName"])
+                        try:
+                            socket.create_connection(address, timeout=1).close()
+                        except OSError:
+                            raise ValueError("launchd port not listening") from None
+                        continue
                     path = Path(policy["SockPathName"])
                     info = path.lstat()
                     if (not stat.S_ISSOCK(info.st_mode) or info.st_uid != policy["SockPathOwner"]

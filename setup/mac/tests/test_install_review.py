@@ -11,6 +11,7 @@ from unittest import TestCase
 from unittest.mock import ANY, call, patch
 
 from setup.mac import admin, install, session_deployment, uninstall, verify_review
+from setup.mac.lane_plist import gateway_plist
 from runtime.mac.launcher import launcher
 from . import test_lane_deployment
 
@@ -117,6 +118,13 @@ class InstallReviewTests(TestCase):
             run.side_effect = None
             job["Sockets"] = {"listener": {"SockPathName": "/private/socket"}}
             self.assert_cli("installed", "/private", "sha", "invalid launchd socket")
+            job["Sockets"] = verify_review.plistlib.loads(
+                gateway_plist(Path("/private"), "private", "guest", 18766, "/private/token"))["Sockets"]
+            with patch.object(verify_review.socket, "create_connection") as connect:
+                self.assert_cli("installed", "/private", "sha")
+                self.assertEqual(connect.call_args.args, (("127.0.0.1", 18766),))
+                connect.side_effect = ConnectionRefusedError
+                self.assert_cli("installed", "/private", "sha", "launchd port not listening")
 
     def test_bundle_cli_filters_errors(self):
         generic = "invalid deployment configuration or verification data"
