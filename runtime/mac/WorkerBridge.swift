@@ -28,7 +28,7 @@ struct WorkerBridge {
         static let maxFrame = 8_192
         let uid: uid_t
         let endpoint: Endpoint
-        let deadline: Budget
+        var deadline: Budget
         var data = Data()
 
         mutating func receive(_ fd: Int32) throws -> Data? {
@@ -159,6 +159,14 @@ struct WorkerBridge {
         }
 
         // Claims arriving during a read require a fresh read.
+        let paused = clock_gettime_nsec_np(CLOCK_MONOTONIC)
+        defer {
+            // Peers may have sent their requests while this loop could not read them.
+            let elapsed = clock_gettime_nsec_np(CLOCK_MONOTONIC) - paused
+            for (fd, request) in waiting {
+                waiting[fd]?.deadline = Budget(absolute: request.deadline.end + elapsed)
+            }
+        }
         for key in order {
             guard let group = pending.removeValue(forKey: key) else { continue }
             defer { for claim in group { close(claim.fd) } }

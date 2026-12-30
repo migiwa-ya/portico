@@ -469,6 +469,7 @@ class Bridge:
                         ready = selector.select(0)
 
                     # Claims arriving during a read require a fresh read.
+                    paused = monotonic()
                     while pending:
                         group = pending.pop(next(iter(pending)))
                         try:
@@ -476,6 +477,10 @@ class Bridge:
                         finally:
                             for channel, _ in group:
                                 channel.close()
+                    # Peers may have sent their requests while this loop could not read them.
+                    paused = monotonic() - paused
+                    for request in waiting.values():
+                        request.deadline += paused
             finally:
                 for channel in waiting:
                     channel.close()
