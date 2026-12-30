@@ -213,7 +213,8 @@ def _watch_deployment(review, baseline, retiring, polls):
             return
 
 
-def gateway(base, *, socket_path, build_service, lane_owners, observe=None, snapshot=None):
+def gateway(base, *, socket_path, build_service, lane_owners, observe=None, snapshot=None,
+            listener_factory=None):
     from lanes.registration import configured_snapshot, source_snapshot
     from portico.broker import main
 
@@ -276,8 +277,13 @@ def gateway(base, *, socket_path, build_service, lane_owners, observe=None, snap
         polls = iter(lambda: stopped.wait(5), True)
         Thread(target=_watch_deployment, args=(review, baseline, retiring, polls), daemon=True).start()
 
+    options = {}
+    if "PORTICO_GATEWAY_SOCKET" in os.environ:
+        if os.environ["PORTICO_GATEWAY_SOCKET"] != "1" or listener_factory is None:
+            return 2
+        options["listener_factory"] = listener_factory
     try:
-        return main(argv=[], on_ready=on_ready, retiring=retiring,
+        return main(argv=[], on_ready=on_ready, retiring=retiring, **options,
                     service_factory=lambda broker: build_service(broker, snapshot, paths, owners, concurrency=concurrency),
                     config_factory=config_factory, evidence_sink=evidence)
     finally:

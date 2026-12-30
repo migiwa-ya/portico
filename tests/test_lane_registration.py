@@ -3,7 +3,6 @@ from http.client import HTTPResponse
 import json
 import re
 import socket
-from time import monotonic
 import unittest
 from unittest.mock import Mock
 from urllib.parse import urlsplit
@@ -50,7 +49,7 @@ class LaneRegistrationTests(unittest.TestCase):
                 peer.settimeout(2)
                 peer.sendall(f"GET /v1/models HTTP/1.1\r\nHost: {config.authority}\r\n"
                              f"Authorization: Bearer {config.token}\r\n\r\n".encode())
-                server.finish_request(wire, monotonic())
+                server.process_request(wire, None)
                 with HTTPResponse(peer) as response:
                     response.begin()
                     self.assertEqual(response.status, 200)

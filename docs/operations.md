@@ -107,7 +107,7 @@ Follow the [Linux instructions](../setup/linux/README.md) in this order.
 4. Run `postinstall_check` as the entrance user. Also test reachability from the isolated environment where the client will run. Synthetic tests and pre-install review of generated files alone cannot verify authentication across UIDs or CLI behavior under isolation.
 
 Run `"$PORTICO_ROOT/portico-gateway"` under the entrance UID for the gateway. For the CLI, run `"$PORTICO_ROOT/portico"`.
-Restrict HTTP to loopback. The user unit supplies `PORTICO_LOCAL_TOKEN_FILE` and `PORTICO_PORT` to the entrance.
+The systemd user socket holds the IPv4 loopback listener. The service supplies `PORTICO_LOCAL_TOKEN_FILE` and `PORTICO_PORT` to the entrance.
 
 Two layers protect the key socket. The first uses file permissions (`run/keys` owned by root and the connection group with mode 0710, the socket owned by root and the same group with mode 0660, and the entrance excluded from that group). The second is the bridge’s peer check using UID, pidfd, and cgroup.
 `bridge-key-connect` tests the first layer, so only rejection of the connection itself (`denied`) counts as PASS.
@@ -140,7 +140,9 @@ If you change the public TCP port, pass the same `PORTICO_PORT` to the gateway a
 
 ## Startup settings
 
-HTTP defaults to `127.0.0.1:18765`. Managed gateways read `PORTICO_LOCAL_TOKEN_FILE` at startup. Supplying `PORTICO_LOCAL_TOKEN` as well fails startup. Clients such as Pi receive the file contents in their own `PORTICO_LOCAL_TOKEN` environment variable. The ASCII Bearer token body must contain 16–256 characters and may have up to two trailing `=` characters. When supplying a file, use at least 32 characters in total excluding the newline. The entire file must fit in 4096 bytes.
+HTTP defaults to `127.0.0.1:18765`. The Mac LaunchAgent and Linux user service inherit a listening TCP socket from the service manager. The gateway checks the address and port before serving. During replacement the manager keeps the listener open while the old process drains requests. Direct starts bind their own socket.
+
+Managed gateways read `PORTICO_LOCAL_TOKEN_FILE` at startup. Supplying `PORTICO_LOCAL_TOKEN` as well fails startup. Clients such as Pi receive the file contents in their own `PORTICO_LOCAL_TOKEN` environment variable. The ASCII Bearer token body must contain 16–256 characters and may have up to two trailing `=` characters. When supplying a file, use at least 32 characters in total excluding the newline. The entire file must fit in 4096 bytes.
 
 | Setting | Default and purpose |
 | --- | --- |
@@ -149,9 +151,9 @@ HTTP defaults to `127.0.0.1:18765`. Managed gateways read `PORTICO_LOCAL_TOKEN_F
 | `PORTICO_UPSTREAM_LIMIT` | 32 MiB for the aggregated upstream response. |
 | `PORTICO_OUTPUT_LIMIT` | 1 MiB for the public success body and the standard CLI receive limit. |
 | `PORTICO_TOTAL_TIMEOUT` | For deployed Mac and Linux HTTP and CLI chat, the minimum `limits.maximum_seconds` across enabled chat seats. For deployed CLI typed operations, the target lane’s `limits.maximum_seconds`. Set the environment variable to shorten the deadline. Valid range is 0.001–600 seconds. |
-| `PORTICO_CONCURRENT` | 24 concurrent public connection slots. |
+| `PORTICO_CONCURRENT` | 24 concurrent authenticated requests. |
 
-Compute all deployed chat limits using only enabled chat seats available to the caller UID. Byte counts and concurrency must be positive integers. The fixed HTTP header limit is 16 KiB. `PORTICO_CONNECT_TIMEOUT` sets the connection timeout (default 5 seconds). For deployed chat images, upstream responses, and output, use the lowest limit across the environment settings above and the deployment values for enabled chat seats.
+Compute all deployed chat limits using only enabled chat seats available to the caller UID. Byte counts and concurrency must be positive integers. The entrance allows 32 connections to present headers and a valid token within 2 seconds. The fixed HTTP header limit is 16 KiB. `PORTICO_CONNECT_TIMEOUT` sets the connection timeout (default 5 seconds). For deployed chat images, upstream responses, and output, use the lowest limit across the environment settings above and the deployment values for enabled chat seats.
 
 ### Deadlines and lingering work
 

@@ -13,6 +13,13 @@ from .operation import OperationResult, object_bytes, result_from_wire
 from .public import FINISH_REASONS, valid_cost
 
 
+def _finite_time(value):
+    try:
+        return type(value) in (float, int) and isfinite(value)
+    except OverflowError:
+        return False
+
+
 @dataclass(frozen=True)
 class WorkerAssignment:
     generation: str
@@ -33,9 +40,9 @@ class WorkerAssignment:
                   self.operation, self.seat, self.lease)
         limits = (self.response_limit_bytes, self.output_limit_bytes)
         if (any(type(value) is not str or not value or len(value) > 256 for value in values)
-                or type(self.expires_at) not in (float, int) or not isfinite(self.expires_at)
+                or not _finite_time(self.expires_at)
                 or self.issued_at is not None and (
-                    type(self.issued_at) not in (float, int) or not isfinite(self.issued_at)
+                    not _finite_time(self.issued_at)
                     or self.issued_at >= self.expires_at)
                 or self.caller_uid is not None and (type(self.caller_uid) is not int or not 0 < self.caller_uid < 2**32 - 1)
                 or any(type(limit) is not int or limit <= 0 for limit in limits)):

@@ -4,7 +4,7 @@ from functools import partial
 
 from runtime.common.lane_daemon import LaneDaemon as _LaneDaemon, exchange_with_lane as _exchange
 from .diagnostics import Component, record
-from .peer import audit_uid as peer_uid
+from .peer import audit_uid as peer_uid, caller_uid
 
 
 def lane_owners(runtime_entry):
@@ -30,7 +30,7 @@ class LaneDaemon(_LaneDaemon):
                  base=None, runtime=None, on_subscription_expiring=None, on_subscription_credential=None):
         super().__init__(lane, uid, callers, launch=launch, validate=validate,
                          maximum_seconds=maximum_seconds, snapshot=snapshot, base=base, runtime=runtime,
-                         peer_uid=lambda channel: peer_uid(channel),
+                         peer_uid=caller_uid,
                          observe=partial(record, Component.DAEMON),
                          on_subscription_expiring=on_subscription_expiring,
                          on_subscription_credential=on_subscription_credential)

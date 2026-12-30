@@ -17,6 +17,7 @@ if __package__ in (None, ""):
     run_path(str(source / "runtime/common/isolated.py"))["load_packages"](source, ("portico", "lanes", "runtime", "setup"))
 
 from runtime.common.lane_daemon import ADMISSION_SECONDS
+from runtime.mac.gateway_agent import GatewayAgent
 from setup.mac.admin import JOBS, PRIVILEGED_GIDS, _user_groups
 from setup.mac.sections import registered
 from setup.mac.lane_plist import SOCKET_NAME
@@ -214,7 +215,7 @@ def check_caller(root, runtime, gateway, report, *, uid, loaded):
 
 def check(root, environment, report, *, access=os.access, caller=os.geteuid,
           probe_key=key_channel_result, processes=process_listing, http=http_probe, cli=cli_probe, loaded=sweep_loaded):
-    result = _check(root, environment, report, tree=protected_tree, access=access, caller=caller,
+    result = _check(root, environment, report, agent_factory=GatewayAgent, tree=protected_tree, access=access, caller=caller,
                     bootstrap_paths=lambda path: json.loads((path / "gateway-settings.json").read_bytes())["bootstrap_paths"],
                     probe_key=probe_key, processes=processes, http=http, cli=cli)
     if result:

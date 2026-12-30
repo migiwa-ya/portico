@@ -108,8 +108,8 @@ class LaneGatewayTests(TestCase):
             stack.enter_context(patch("runtime.mac.lane_gateway.sys", SimpleNamespace(
                 platform="darwin", version_info=(3, 13), stderr=StringIO())))
             stack.enter_context(patch("portico.broker.main", side_effect=broker_main))
-            stack.enter_context(patch("runtime.mac.lane_daemon.peer_uid", side_effect=lambda peer:
-                                      0 if isinstance(peer, Mock) else settings["caller_uid"]))
+            stack.enter_context(patch("runtime.mac.lane_daemon.peer_uid", return_value=0))
+            stack.enter_context(patch("runtime.mac.lane_daemon.caller_uid", return_value=settings["caller_uid"]))
             authorize = stack.enter_context(patch("runtime.mac.worker_auth.MacWorkerAuth.authorize"))
             transport = stack.enter_context(patch("lanes.api.http_transport.UrllibTransport.send"))
             exchange = stack.enter_context(patch("runtime.common.worker_supervisor.WorkerSupervisor.exchange",

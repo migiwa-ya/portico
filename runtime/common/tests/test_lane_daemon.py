@@ -39,6 +39,34 @@ class LaneDaemonTests(TestCase):
         self.addCleanup(service.join, 6)
         return entry
 
+    def test_unrepresentable_assignment_times_are_invalid(self):
+        for field in ("expires_at", "issued_at"):
+            for value in (10**400, -10**400):
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    replace(self.job(), **{field: value})
+
+    def test_serial_admission_logs_bad_numbers_and_accepts_next_peer(self):
+        daemon = self.daemon(self.fail)
+        daemon._observe = Mock()
+        listener = Mock()
+        client, peer = socketpair()
+        next_client, next_peer = socketpair()
+        job = self.job()
+        with client, peer, next_client, next_peer:
+            send(client, {"assignment": dict(asdict(job), expires_at=10**400), "payload": {}}, job.expires_at)
+            send(next_client, {"assignment": dict(asdict(job), lane_id="other"), "payload": {}}, job.expires_at)
+            listener.accept.side_effect = [(peer, None), (next_peer, None), StopIteration]
+            with self.assertRaises(StopIteration):
+                daemon.serve(listener)
+        events = [call.args[0] for call in daemon._observe.call_args_list]
+        self.assertIn("daemon_request_failed", events)
+        self.assertIn("daemon_lane_mismatch", events)
+        with patch("runtime.common.lane_daemon.receive_worker_request", side_effect=OverflowError):
+            first, second = socketpair()
+            with first, second:
+                daemon.serve_peer(first)
+            self.assertIsInstance(daemon._observe.call_args.kwargs["error"], OverflowError)
+
     def test_peer_uid_mismatch_rejects_before_launch(self):
         with patch(__name__ + ".peer_uid", return_value=os.geteuid() + 1):
             with patch("runtime.common.lane_daemon.WorkerSupervisor.exchange") as launch:

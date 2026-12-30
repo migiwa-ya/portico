@@ -115,10 +115,21 @@ ERROR_MESSAGES = {
 }
 
 
+TERMINAL_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def display(text, *, file=None, end="\n"):
+    if file is None:
+        file = sys.stdout
+    if file.isatty():
+        text = TERMINAL_CONTROLS.sub(lambda match: f"\\u{ord(match[0]):04x}", text)
+    print(text, file=file, end=end)
+
+
 def short_result(reply, inputs):
     if "result" not in reply:
         code = reply.get("error_code") or "upstream_failure"
-        print(code, file=sys.stderr)
+        display(code, file=sys.stderr)
         details = reply.get("error_details")
         reason = details.get("reason") if isinstance(details, dict) else None
         if reason == "branch_not_allowed":
@@ -128,53 +139,53 @@ def short_result(reply, inputs):
             prefixes = details.get("allowed_prefixes")
             if isinstance(prefixes, list):
                 message += "; allowed prefixes: " + (", ".join(prefixes) if prefixes else "(none)")
-            print(message, file=sys.stderr)
+            display(message, file=sys.stderr)
         elif reason == "checks_not_passed":
-            print(ERROR_MESSAGES[reason], file=sys.stderr)
+            display(ERROR_MESSAGES[reason], file=sys.stderr)
             for check in details.get("checks", []):
-                print(json.dumps(check, ensure_ascii=False), file=sys.stderr)
+                display(json.dumps(check, ensure_ascii=False), file=sys.stderr)
         elif reason == "log_host_not_allowed":
-            print(ERROR_MESSAGES[reason], file=sys.stderr)
+            display(ERROR_MESSAGES[reason], file=sys.stderr)
             if isinstance(details.get("host"), str):
-                print(json.dumps(details["host"]), file=sys.stderr)
+                display(json.dumps(details["host"]), file=sys.stderr)
         elif isinstance(reason, str):
-            print(ERROR_MESSAGES.get(reason, json.dumps(reason, ensure_ascii=False)), file=sys.stderr)
+            display(ERROR_MESSAGES.get(reason, json.dumps(reason, ensure_ascii=False)), file=sys.stderr)
         elif code == "outcome_unknown":
-            print("Read the current state before retrying.", file=sys.stderr)
+            display("Read the current state before retrying.", file=sys.stderr)
         return
     result = reply["result"]
     if "log" in result:
-        sys.stdout.write(result["log"])
+        display(result["log"], end="")
         if result["truncated"]:
-            print("Job log was truncated.", file=sys.stderr)
+            display("Job log was truncated.", file=sys.stderr)
         return
     if "branch" in result or "tag" in result:
-        print(json.dumps(result, ensure_ascii=False))
+        display(json.dumps(result, ensure_ascii=False))
         return
     for key, value in result.items():
         if key == "head_branch":
             if value is not None:
                 outcome = "deleted" if value["deleted"] else f'not deleted ({value["reason"]})'
-                print(f'head branch {value["ref"]} {outcome}')
+                display(f'head branch {value["ref"]} {outcome}')
             continue
         if key == "check_runs_available":
             continue
         if key == "check_runs" and value is None:
-            print("Cannot read check-runs (PAT lacks Checks permission)")
+            display("Cannot read check-runs (PAT lacks Checks permission)")
             continue
         if key == "truncated":
             if value:
-                print("More results were available.")
+                display("More results were available.")
             continue
         if key == "total_count":
-            print(f"{key} {value}")
+            display(f"{key} {value}")
             continue
         rows = value if isinstance(value, list) else [value]
         if not rows:
-            print(f"{key} (0)")
+            display(f"{key} (0)")
         for item in rows:
             if key == "file":
-                print(json.dumps(item, ensure_ascii=False))
+                display(json.dumps(item, ensure_ascii=False))
                 continue
             summary = {name: item[name] for name in (
                 "number", "id", "title", "name", "full_name", "default_branch", "ref",
@@ -185,7 +196,7 @@ def short_result(reply, inputs):
                           if CHECK_BUCKETS.get(step["conclusion"]) == "fail"]
                 if failed:
                     summary["failed_steps"] = failed
-            print(f"{key} {json.dumps(summary or item, ensure_ascii=False)}")
+            display(f"{key} {json.dumps(summary or item, ensure_ascii=False)}")
 
 
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -506,7 +517,7 @@ def main(argv=None):
             print(json.dumps(rows, ensure_ascii=print_json))
         else:
             for row in rows:
-                print(json.dumps(row, ensure_ascii=False))
+                display(json.dumps(row, ensure_ascii=False))
         if truncated:
             print("Check results were truncated.", file=sys.stderr)
             return 2

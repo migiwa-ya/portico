@@ -180,7 +180,8 @@ class LaneDaemon:
                 if self._sweep_slot is not None:
                     try:
                         admin = self._peer_uid(peer) == self._uid
-                    except OSError:
+                    except OSError as error:
+                        self._observe("daemon_peer_uid_failed", lane=self._lane, error=error)
                         peer.close()
                         continue
                     if admin:
@@ -359,7 +360,7 @@ class LaneDaemon:
                 finally:
                     done.set()
                     watcher.join()
-            except (EOFError, OSError, ValueError, TypeError, RecursionError, ProviderFailure) as error:
+            except (EOFError, OSError, ValueError, TypeError, OverflowError, RecursionError, ProviderFailure) as error:
                 self._observe(stage, lane=lane, error=error,
                               code=error.code if isinstance(error, ProviderFailure) else None)
                 return

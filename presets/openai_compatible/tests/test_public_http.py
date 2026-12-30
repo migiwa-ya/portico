@@ -728,6 +728,26 @@ class PublicHttpTests(PublicHttpFixture, unittest.TestCase):
                     self.assertEqual(h.events, [])
                     self.assertEqual(h.raw(raw_request(target=target, body=json_bytes(payload)))[0], 200)
 
+    def test_silent_clients_do_not_hold_authenticated_capacity(self):
+        self.h = Harness(self, config=replace(self.h.config, concurrent=1))
+        with _dial(self.h.server) as silent:
+            silent.sendall(b"POST /v1/chat/completions HTTP/1.1\r\n")
+            self.assertEqual(self.h.http()[0], 200)
+            silent.settimeout(2.8)
+            self.error(read_response(silent), 504, "request_timeout")
+
+    def test_authenticated_upload_keeps_its_slot_until_completion(self):
+        self.h = Harness(self, config=replace(self.h.config, concurrent=1))
+        with _dial(self.h.server) as uploading:
+            body = json_bytes(PROMPT)
+            head = raw_request(body=body).split(b"\r\n\r\n")[0]
+            uploading.sendall(head + b"\r\nExpect: 100-continue\r\n\r\n")
+            self.assertEqual(uploading.recv(1024), b"HTTP/1.1 100 Continue\r\n\r\n")
+            self.error(self.h.http(), 503, "busy")
+            self.error(self.h.http(headers=[("Host", self.h.config.authority)]), 401, "unauthorized")
+            uploading.sendall(body)
+            self.assertEqual(read_response(uploading)[0], 200)
+
     def test_ingress_deadline_covers_slow_header_progress(self):
         self.h = Harness(self, config=replace(self.h.config, connect_timeout=0.12, total_timeout=1))
         with _dial(self.h.server) as client:

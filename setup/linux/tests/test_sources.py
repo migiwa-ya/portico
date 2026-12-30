@@ -233,6 +233,7 @@ class SecretSources(TestCase):
         with (patch.object(os, "getuid", return_value=1000),
               patch.object(postinstall_check, "unit_registered", return_value=True),
               patch.object(postinstall_check, "unit_property", return_value="not-found"),
+              patch.object(postinstall_check, "GatewayAgent"),
               patch.object(postinstall_check, "check_requests", return_value=0)):
             status = postinstall_check.check(
                 self.root, env, reports.append, access=lambda path, mode: path.name in ("portico", "portico-gateway") and mode == os.X_OK,

@@ -34,10 +34,17 @@ class AgentError(ValueError):
 
 
 @dataclass(frozen=True)
-class Status:
+class UnitStatus:
     registered: bool
     enabled: bool
     active: bool
+    running: bool
+
+
+@dataclass(frozen=True)
+class Status:
+    service: UnitStatus
+    socket: UnitStatus
     port: int
     listening: bool
     linger: str
@@ -115,6 +122,7 @@ class GatewayAgent:
         self.service = label + "-gateway.service"
         home = Path(pwd.getpwuid(uid).pw_dir) if home is None else home
         self.unit = home / ".config/systemd/user" / self.service
+        self.socket_unit = self.unit.with_suffix(".socket")
         self.token = home / ".config/portico/local-token"
 
     def _require_control(self, command, *args):
@@ -122,12 +130,14 @@ class GatewayAgent:
         if not ok:
             raise AgentError(f"systemctl --user {command} failed")
 
-    def _unit_properties(self):
-        ok, output = self.control("show", "--property=LoadState,UnitFileState,ActiveState", self.service)
+    def _unit_status(self, unit):
+        ok, output = self.control("show", "--property=LoadState,UnitFileState,ActiveState,MainPID", unit)
         fields = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
         if "LoadState" not in fields or (not ok and fields["LoadState"] != "not-found"):
             raise AgentError("systemctl --user show failed")
-        return fields
+        active = fields.get("ActiveState") == "active"
+        return UnitStatus(fields["LoadState"] == "loaded", fields.get("UnitFileState") == "enabled",
+                          active, active and int(fields.get("MainPID", "0")) > 1)
 
     def _token_directory(self, *, create=False):
         directory = self.token.parent
@@ -162,10 +172,13 @@ class GatewayAgent:
         return (
             "[Unit]\n"
             "Description=Portico loopback gateway\n"
+            f"Requires={self.socket_unit.name}\n"
+            f"After={self.socket_unit.name}\n"
             "\n[Service]\n"
             "Type=exec\n"
             f"ExecStart={self.root}/portico-gateway\n"
             f"{PORT_SETTING}{port}\n"
+            "Environment=PORTICO_GATEWAY_SOCKET=1\n"
             f"Environment={token_setting}\n"
             "UnsetEnvironment=PORTICO_LOCAL_TOKEN\n"
             "Restart=on-failure\n"
@@ -179,6 +192,17 @@ class GatewayAgent:
             "\n[Install]\n"
             "WantedBy=default.target\n"
         ).encode("utf-8")
+
+    def _socket_data(self, port):
+        return (
+            "[Unit]\n"
+            "Description=Portico loopback listener\n"
+            "\n[Socket]\n"
+            f"ListenStream={TCP_HOST}:{port}\n"
+            "FileDescriptorName=gateway\n"
+            "\n[Install]\n"
+            "WantedBy=sockets.target\n"
+        ).encode("ascii")
 
     def _configured_port(self):
         try:
@@ -201,8 +225,7 @@ class GatewayAgent:
             raise AgentError("gateway restart failed. The gateway stopped and can be reinstalled")
 
     def _check_port(self, port):
-        # Probe without sending traffic to another user's listener. The
-        # gateway's own bind remains authoritative if two installs race.
+        # Probe without sending traffic to another user's listener.
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -210,23 +233,23 @@ class GatewayAgent:
             except OSError as error:
                 if error.errno != errno.EADDRINUSE:
                     raise
-                if (self.unit.is_file() and self._configured_port() == port
-                        and self._unit_properties().get("ActiveState") == "active"):
+                if (self.socket_unit.is_file() and self._configured_port() == port
+                        and self._unit_status(self.socket_unit.name).active):
                     return
                 raise AgentError("gateway port already in use. Choose a different port for each caller") from None
 
     def install(self, port):
         port = port_number(port)
         data = self._unit_data(port)
-        try:
-            info = self.unit.lstat()
-        except FileNotFoundError:
-            pass
-        else:
-            if not stat.S_ISREG(info.st_mode):
-                raise AgentError("unexpected gateway unit")
-            current = self.unit.read_bytes()
-            if current != self._unit_data(self._configured_port()):
+        current_port = None
+        if self.unit.is_symlink() or self.socket_unit.is_symlink():
+            raise AgentError("unexpected gateway unit")
+        if self.unit.exists() or self.socket_unit.exists():
+            if not self.unit.is_file() or not self.socket_unit.is_file():
+                raise AgentError("incomplete gateway units")
+            current_port = self._configured_port()
+            if (self.unit.read_bytes() != self._unit_data(current_port)
+                    or self.socket_unit.read_bytes() != self._socket_data(current_port)):
                 raise AgentError("unexpected gateway unit")
         self._check_port(port)
         self._token_directory(create=True)
@@ -238,15 +261,21 @@ class GatewayAgent:
             except FileExistsError:
                 self._check_token()
         self.unit.parent.mkdir(parents=True, exist_ok=True)
+        if current_port is not None and current_port != port:
+            self._require_control("stop", self.socket_unit.name, self.service)
         write_atomic(self.unit, data)
+        write_atomic(self.socket_unit, self._socket_data(port))
         self._require_control("daemon-reload")
-        self._require_control("enable", self.service)
+        self._require_control("enable", self.socket_unit.name, self.service)
+        self._require_control("start", self.socket_unit.name)
         self._restart()
 
     def uninstall(self, *, remove_token=False):
-        if self.unit.exists() or self.unit.is_symlink():
-            self._require_control("stop", self.service)
-            self._require_control("disable", self.service)
+        units = [path.name for path in (self.socket_unit, self.unit) if path.exists() or path.is_symlink()]
+        if units:
+            self._require_control("stop", *units)
+            self._require_control("disable", *units)
+            self.socket_unit.unlink(missing_ok=True)
             self.unit.unlink(missing_ok=True)
         self._require_control("daemon-reload")
         if remove_token:
@@ -257,19 +286,28 @@ class GatewayAgent:
             self.token.unlink(missing_ok=True)
 
     def status(self):
-        fields = self._unit_properties()
+        service = self._unit_status(self.service)
+        listener = self._unit_status(self.socket_unit.name)
         port = self._configured_port()
         try:
             self._token_directory()
             token = self.token.lstat()
         except FileNotFoundError:
             token = None
-        return Status(fields["LoadState"] == "loaded", fields.get("UnitFileState") == "enabled",
-                      fields.get("ActiveState") == "active", port, self.probe(port),
-                      self.query_linger(self.uid), token)
+        return Status(service, listener, port, self.probe(port), self.query_linger(self.uid), token)
+
+    def ready(self, port):
+        service = self._unit_status(self.service)
+        listener = self._unit_status(self.socket_unit.name)
+        return (service.registered and service.enabled and service.running
+                and listener.registered and listener.enabled and listener.active
+                and self.unit.read_bytes() == self._unit_data(port)
+                and self.socket_unit.read_bytes() == self._socket_data(port))
 
     def rotate_token(self):
-        if not self.unit.is_file() or self._unit_properties()["LoadState"] != "loaded":
+        if (not self.unit.is_file() or not self.socket_unit.is_file()
+                or not self._unit_status(self.service).registered
+                or not self._unit_status(self.socket_unit.name).registered):
             raise AgentError("install the gateway agent before rotating its token")
         self._token_directory(create=True)
         self._write_token(replace=True)
@@ -296,8 +334,10 @@ def main():
             agent.rotate_token()
         else:
             status = agent.status()
-            print("User unit", "registered" if status.registered else "unregistered",
-                  "enabled" if status.enabled else "disabled", "active" if status.active else "inactive")
+            for name, unit in (("User service", status.service), ("User socket", status.socket)):
+                print(name, "registered" if unit.registered else "unregistered",
+                      "enabled" if unit.enabled else "disabled", "active" if unit.active else "inactive")
+            print("Gateway process", "running" if status.service.running else "stopped")
             print(f"Loopback {TCP_HOST}:{status.port}", "listening" if status.listening else "not listening")
             print("Linger", status.linger)
             print("Local token file", agent.token)

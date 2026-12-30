@@ -1,9 +1,13 @@
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
+from runpy import run_path
 import shlex
 import subprocess
 import sys
 from unittest import TestCase
+from unittest.mock import Mock
 
 
 PGH = Path(__file__).resolve().parents[1] / "pgh"
@@ -35,6 +39,41 @@ def response(inputs, result):
 
 
 class PghTests(TestCase):
+    def test_only_human_terminal_output_escapes_controls_and_bidi(self):
+        reply = run_path(str(PGH))["print_reply"]
+        log = "ok\n\t\x00\r\x1b[0m\x7f\x9b\u061c\u200e\u202e\u2066\u2069日本語"
+        result = {"result": {"log": log, "truncated": False}}
+        output = StringIO()
+        output.isatty = Mock(return_value=True)
+        with redirect_stdout(output):
+            reply(0, result, {}, False)
+        self.assertTrue(output.getvalue().startswith("ok\n\t"))
+        self.assertTrue(output.getvalue().endswith("日本語"))
+        for char in "\x00\r\x1b\x7f\x9b\u061c\u200e\u202e\u2066\u2069":
+            self.assertNotIn(char, output.getvalue())
+            self.assertIn(f"\\u{ord(char):04x}", output.getvalue())
+        output = StringIO()
+        output.isatty = Mock(return_value=True)
+        with redirect_stdout(output):
+            reply(0, {"result": {"issues": [{"title": log}]}}, {}, False)
+        self.assertIn(r"\u202e", output.getvalue())
+        self.assertNotIn("\u202e", output.getvalue())
+        for tty, machine in ((False, False), (True, True)):
+            output = StringIO()
+            output.isatty = Mock(return_value=tty)
+            with redirect_stdout(output):
+                reply(0, result, {}, machine)
+            if machine:
+                self.assertEqual(json.loads(output.getvalue()), result)
+            else:
+                self.assertEqual(output.getvalue(), log)
+        error = StringIO()
+        error.isatty = Mock(return_value=True)
+        with redirect_stderr(error):
+            reply(1, {"error_details": {"reason": "checks_not_passed", "checks": [log]}}, {}, False)
+        self.assertIn(r"\u202e", error.getvalue())
+        self.assertNotIn("\u202e", error.getvalue())
+
     def invoke(self, args, routes, *, print_json=True):
         fake = f"""
 import json, sys

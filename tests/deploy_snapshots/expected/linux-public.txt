@@ -1787,11 +1787,14 @@ BindsTo=portico-main-nftables.service
 ===== systemd/user/portico-main-gateway.service =====
 [Unit]
 Description=Portico loopback gateway
+Requires=portico-main-gateway.socket
+After=portico-main-gateway.socket
 
 [Service]
 Type=exec
 ExecStart=/usr/local/lib/portico-main/portico-gateway
 Environment=PORTICO_PORT=18081
+Environment=PORTICO_GATEWAY_SOCKET=1
 Environment="PORTICO_LOCAL_TOKEN_FILE=/home/default/.config/portico/local-token"
 UnsetEnvironment=PORTICO_LOCAL_TOKEN
 Restart=on-failure
@@ -1805,3 +1808,14 @@ LimitCORE=0
 
 [Install]
 WantedBy=default.target
+
+===== systemd/user/portico-main-gateway.socket =====
+[Unit]
+Description=Portico loopback listener
+
+[Socket]
+ListenStream=127.0.0.1:18081
+FileDescriptorName=gateway
+
+[Install]
+WantedBy=sockets.target

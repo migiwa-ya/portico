@@ -46,7 +46,8 @@ def gateway(settings, review, files):
         agent = module.GatewayAgent(root, home=home)
         if review is mac:
             return {"LaunchAgents/" + agent.plist.name: agent._plist_data(18081).decode()}
-        return {"systemd/user/" + agent.unit.name: agent._unit_data(18081).decode()}
+        return {"systemd/user/" + agent.unit.name: agent._unit_data(18081).decode(),
+                "systemd/user/" + agent.socket_unit.name: agent._socket_data(18081).decode()}
 
 
 def seatbelts(settings, files):

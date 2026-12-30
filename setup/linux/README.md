@@ -341,7 +341,7 @@ Running services use the key copies they received at startup. Replacing external
 
 Use the writable home listed in the caller’s passwd entry, on a filesystem supporting hard links, atomic replacement and Unix modes. Check `systemctl --user status` and the standard user unit search path. All deployments for this UID share `~/.config/portico/local-token`. Rotation or removal affects them all. Restart each gateway and refresh clients after rotation.
 
-Set `PORTICO_ROOT` and `DEPLOYMENT_LABEL` from the approved settings in each caller shell. Run the following in the login session of each user registered in `callers`. Stop any manually started gateway first. Use `<label>-gateway.service` via `systemctl --user` for the entrance. The default port is `18765`. Stop if the readiness loop fails.
+Set `PORTICO_ROOT` and `DEPLOYMENT_LABEL` from the approved settings in each caller shell. Run the following in the login session of each user registered in `callers`. Stop any manually started gateway first. Use `<label>-gateway.socket` and `<label>-gateway.service` via `systemctl --user` for the entrance. The default port is `18765`. Stop if the readiness loop fails.
 
 ```bash
 : "${PORTICO_ROOT:?deployment root}" "${PYTHON_BIN:?pinned Python specified in deployment}"
@@ -353,7 +353,9 @@ loginctl show-user "$(id -u)" --property=Linger --value
   for attempt in {1..30}; do
     status=$("$PYTHON_BIN" -I -B "$AGENT" status) || exit 1
     printf '%s\n' "$status"
-    grep -Fxq 'User unit registered enabled active' <<< "$status" &&
+    grep -Fxq 'User socket registered enabled active' <<< "$status" &&
+      grep -Fxq 'User service registered enabled active' <<< "$status" &&
+      grep -Fxq 'Gateway process running' <<< "$status" &&
       grep -Fxq "Loopback 127.0.0.1:$PORTICO_PORT listening" <<< "$status" && exit 0
     sleep 1
   done
@@ -362,9 +364,11 @@ loginctl show-user "$(id -u)" --property=Linger --value
 )
 ```
 
-The user unit starts `"$PORTICO_ROOT/portico-gateway"` without arguments. If an existing file differs from what the current deployment settings generate, it stays untouched. Check the differences, deployment path, and pinned Python.
+The user service starts `"$PORTICO_ROOT/portico-gateway"` without arguments. If an existing file differs from what the current deployment settings generate, it stays untouched. Check the differences, deployment path, and pinned Python.
 
-Before writing, `install` temporarily binds the loopback port and reports an error if it is busy. You can reinstall if your registered unit is running on that port. The installer cannot detect port conflicts in advance if another user's gateway is stopped or if gateways start simultaneously. `install` writes `~/.config/systemd/user/<label>-gateway.service`, enables it, and starts it. The entrance user must own `~/.config/portico` (0700) and `local-token` (0600). Reinstallation preserves valid existing tokens. The unit records the token file path. The gateway reads the value from that file at startup. A successful `status` exit alone does not imply readiness. The TCP probe cannot identify the listener. Confirm access with the authenticated `/v1/models` check below. `status` displays unit registration, enablement, running state, loopback listener, linger, and token file metadata.
+Before writing, `install` temporarily binds the loopback port and reports an error if it is busy. You can reinstall if your registered socket is active on that port. The installer cannot detect port conflicts in advance if another user's gateway is stopped or if gateways start simultaneously. `install` writes both units under `~/.config/systemd/user/`, enables them and starts the socket before the service. The user manager holds the loopback listener during service restarts and passes it to the gateway. The port is free before login without linger and while the socket unit is stopped. If another process used it during that time, restore the units and rotate the token before reconnecting clients.
+
+The entrance user must own `~/.config/portico` (0700) and `local-token` (0600). Reinstallation preserves valid existing tokens. The unit records the token file path. The gateway reads the value from that file at startup. A successful `status` exit alone does not imply readiness. The TCP probe cannot identify the listener. Confirm access with the authenticated `/v1/models` check below. `status` displays both units’ registration, enablement and state, the gateway process, loopback listener, linger, and token file metadata.
 
 The deployment template sets a 60-second chat timeout and `limits.image_limit` of 4194304 bytes (4 MiB) per decoded image. To find the effective value, use `portico.list` in `"$PORTICO_ROOT/portico"` to identify each `lane` with `shape: chat` and `state: enabled`. Take the smallest `maximum_seconds` for those lanes in `$PORTICO_ROOT/lane-runtime.json`. The generated unit sets environment variables for the port and token file path. To check overrides, get the entrance PID with `systemctl --user show '<label>-gateway.service' --property=MainPID --value`. As the entrance user, check `PORTICO_TOTAL_TIMEOUT` in `/proc/<PID>/environ`. If present, the smaller of that and the deployed value applies.
 
@@ -389,7 +393,7 @@ portico_http models
 
 The HTTP/1.1 entrance supports `Expect: 100-continue`. You can keep the header curl adds automatically for large requests. The entrance checks authentication and body length before prompting the client to send the body if accepted. See the [HTTP contract](../../docs/contract.md).
 
-After token rotation, have clients reread the file too. `rotate-token` atomically updates the token and restarts the service. If restart fails, it attempts to stop the service and returns an error. If it stops successfully, use `install` to recover. Regular `uninstall` keeps the token. Use `uninstall --remove-token` to delete it too.
+After token rotation, have clients reread the file too. `rotate-token` atomically updates the token and restarts only the service. The socket stays active. If restart fails, it attempts to stop the service and returns an error. If it stops successfully, use `install` to recover. Regular `uninstall` keeps the token. Use `uninstall --remove-token` to delete it too.
 
 Run this only when rotating the token.
 
@@ -417,7 +421,7 @@ PORTICO_PORT="$PORTICO_PORT" PORTICO_LOCAL_TOKEN_FILE="$HOME/.config/portico/loc
   "$PYTHON_BIN" -I -B "$PORTICO_ROOT/python/setup/linux/postinstall_check.py" "$PORTICO_ROOT"
 ```
 
-Require exit code 0 and PASS for every item except the ACK and SKIP cases below. The `bindings-and-review` check requires both `lane-bindings.json` and `review.json` to be unreadable. Require `<name>-order PASS` except for the [unlisted service SKIP cases](#deployment-with-file).
+Require exit code 0 and PASS for every item except the ACK and SKIP cases below. `gateway-process PASS` checks both user units, the configured port and the service’s main PID before the HTTP checks. The `bindings-and-review` check requires both `lane-bindings.json` and `review.json` to be unreadable. Require `<name>-order PASS` except for the [unlisted service SKIP cases](#deployment-with-file).
 
 For every lane, `request-socket/<lane>` checks root ownership, the approved unit's GID, mode 0660, and the acceptance process's groups. `request-denied/<lane>` connects to a lane where the caller has no permitted seats and reports PASS only if the peer disconnects before the check sends a body. Connection refusal or timeout means FAIL. Lanes with neither enabled seats nor sessions cannot start a lane daemon, so only this disconnect check reports SKIP. `postinstall_check` also probes key and scratch access, write protection, key socket denial and fixed errors for invalid HTTP/CLI input.
 
@@ -599,9 +603,10 @@ In each entrance session, choose one `uninstall` command. Removing the shared to
 Each caller stops any manual gateway and checks for `not-found` and no matching user unit or enablement link.
 
 ```sh
-unit="$DEPLOYMENT_LABEL-gateway.service"
-systemctl --user show "$unit" -p LoadState --value
-find "$HOME/.config/systemd/user" -name "$unit" -print
+for unit in "$DEPLOYMENT_LABEL-gateway.socket" "$DEPLOYMENT_LABEL-gateway.service"; do
+  systemctl --user show "$unit" -p LoadState --value
+  find "$HOME/.config/systemd/user" -name "$unit" -print
+done
 ```
 
 Root runs the dry run from the retained source. For Gemini alone expect the staged units and drop-ins under `/etc/systemd/system`, the deployment root, the lane and bridge users and matching primary groups, `bridge_group`, any explicit `caller_group`, and the deployment’s inet table. Compare with the approved settings and stage. Stop on any discrepancy.
@@ -664,7 +669,7 @@ Diagnostics include event name, fixed category, lane name, errno, elapsed time (
 
 ### If the entrance is down
 
-The generated user unit sets `Restart=on-failure` and `RestartSec=2s`. After an abnormal exit such as a nonzero exit code, it waits 2 seconds and restarts. It does not restart automatically after a normal exit (code 0) or `systemctl --user stop`. If repeated launches in a short period hit the systemd limit, automatic restarts stop and the unit stays `failed`. The generated unit inherits user manager limits without overrides (defaults `StartLimitIntervalSec=10s` and `StartLimitBurst=5`). Stopping the WSL distribution stops the entrance. With `Linger=yes`, the user manager starts when the distribution next starts and enabled units start even before login.
+The generated user unit sets `Restart=on-failure` and `RestartSec=2s`. After an abnormal exit such as a nonzero exit code, it waits 2 seconds and restarts. An incoming connection can start the service again after a normal exit or a service stop. To stop the entrance, stop both units. If repeated launches in a short period hit the systemd limit, automatic restarts stop and the unit stays `failed`. The generated unit inherits user manager limits without overrides (defaults `StartLimitIntervalSec=10s` and `StartLimitBurst=5`). Stopping the WSL distribution stops the entrance. With `Linger=yes`, the user manager starts when the distribution next starts and enabled units start even before login.
 
 In the entrance user's login session, use the same `PYTHON_BIN`, `AGENT`, and `PORTICO_PORT` as above. Set `DEPLOYMENT_LABEL` to the deployment's `label`.
 
@@ -673,8 +678,9 @@ In the entrance user's login session, use the same `PYTHON_BIN`, `AGENT`, and `P
    ```sh
    : "${DEPLOYMENT_LABEL:?label from deployment settings}"
    GATEWAY_UNIT="${DEPLOYMENT_LABEL}-gateway.service"
+   GATEWAY_SOCKET="${DEPLOYMENT_LABEL}-gateway.socket"
    "$PYTHON_BIN" -I -B "$AGENT" status
-   systemctl --user show "$GATEWAY_UNIT" --property=ActiveState,Result
+   systemctl --user show "$GATEWAY_SOCKET" "$GATEWAY_UNIT" --property=ActiveState,Result,MainPID
    ```
 
 2. Run `ss -ltn "( sport = :$PORTICO_PORT )"` to check the listener on `127.0.0.1`. Use `ss -ltnp` to identify the port owner.
@@ -687,17 +693,17 @@ In the entrance user's login session, use the same `PYTHON_BIN`, `AGENT`, and `P
    | `gateway_stopped exit_code=1` | The Linux entrance script caught an exception propagated from `main()` and exited with code 1. |
    | `portico broker ready address=...` | The broker began listening on the displayed address at that time. |
 
-4. Once Portico is listening, call `/v1/models` using the `curl` example above. Pass headers through stdin and verify that only enabled chat seats you can use appear. The list is empty for operations-only access.
+4. Once the gateway process is running and listening, call `/v1/models` using the `curl` example above. Pass headers through stdin and verify that only enabled chat seats you can use appear. The list is empty for operations-only access.
 
 For a manual restart in the `failed` state, clear the startup counter with `reset-failed` before running `restart`.
 
 ```sh
 # Run only when failed
-systemctl --user reset-failed "$GATEWAY_UNIT"
+systemctl --user reset-failed "$GATEWAY_SOCKET" "$GATEWAY_UNIT"
 systemctl --user restart "$GATEWAY_UNIT"
 ```
 
-For a damaged or changed unit, run `systemctl --user disable --now "$GATEWAY_UNIT"` and confirm it has stopped. Inspect `~/.config/systemd/user/$GATEWAY_UNIT` against the approved paths and settings. Move the unexpected file without following links into a fresh private directory (0700) outside the unit search path. Run `systemctl --user daemon-reload`. Once the unit is absent, run `"$PYTHON_BIN" -I -B "$AGENT" install "$PORTICO_PORT"` with the current deployment and repeat the authenticated HTTP check. The same `install` recreates a missing token file and preserves any valid existing value. If the existing file is damaged, fix permissions or restore its contents from a valid backup before retrying. If recovery is impossible, move the damaged file somewhere only the entrance user can access, retry, and have clients load the new file too.
+For a damaged or changed unit, run `systemctl --user disable --now "$GATEWAY_SOCKET" "$GATEWAY_UNIT"` and confirm both units have stopped. Inspect both unit files under `~/.config/systemd/user/` against the approved paths and settings. Move both files without following links into a fresh private directory (0700) outside the unit search path. Run `systemctl --user daemon-reload`. Once both files are absent, run `"$PYTHON_BIN" -I -B "$AGENT" install "$PORTICO_PORT"` with the current deployment and repeat the authenticated HTTP check. The same `install` recreates a missing token file and preserves any valid existing value. If the existing file is damaged, fix permissions or restore its contents from a valid backup before retrying. If recovery is impossible, move the damaged file somewhere only the entrance user can access, retry, and have clients load the new file too.
 
 If it goes down again immediately after restart, check the listener for another process using the same port. Verify that the token file is a regular file owned by the entrance user. `status` shows mode and owner UID. The entrance can read token files with mode 0600 or 0400. `install` requires 0600. Use a Bearer token of at least 32 ASCII characters excluding leading and trailing newlines. You cannot set `PORTICO_LOCAL_TOKEN` when specifying a file. The generated unit excludes this variable. When launching Python manually, first run `unset PORTICO_LOCAL_TOKEN`.
 

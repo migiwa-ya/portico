@@ -24,7 +24,7 @@ For chat, `max_tokens` and `max_completion_tokens` specify the same output token
 
 The selected lane and seat definitions determine support for reasoning settings, sessions, and images. See the [lane contract](../presets/openai_compatible/README.md) for OpenCode Go details.
 
-Deployed HTTP chat gateways on Mac and Linux use the lowest `maximum_seconds` among enabled chat seats available to the caller as the overall request deadline. If the gateway environment sets `PORTICO_TOTAL_TIMEOUT`, the lower of the deployment and environment values applies. Keep `connect_timeout` for receiving headers and the request body within that deadline. Single JSON responses and aggregated SSE use the same deadline from the entrance through upstream response validation.
+Deployed HTTP chat gateways on Mac and Linux use the lowest `maximum_seconds` among enabled chat seats available to the caller as the overall request deadline. If the gateway environment sets `PORTICO_TOTAL_TIMEOUT`, the lower of the deployment and environment values applies. Headers and authentication have a separate 2-second limit. Keep `connect_timeout` for receiving headers and the request body within the overall deadline. Single JSON responses and aggregated SSE use the same deadline from the entrance through upstream response validation.
 
 On deployed Mac and Linux gateways, you can set `limits.body_limit` in bytes for the entire HTTP request body. It defaults to 32 MiB (33554432 bytes) and accepts 1–67108864 bytes (64 MiB maximum). The lowest value among enabled chat seats available to the caller applies. The gateway uses `PORTICO_BODY_LIMIT` if set to a lower value. See [Startup settings](operations.md#startup-settings) for broker and standard CLI defaults outside a deployment.
 

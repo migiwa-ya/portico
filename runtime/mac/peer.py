@@ -25,3 +25,10 @@ def audit_uid(channel):
     if len(token) != AUDIT_TOKEN.size:
         raise OSError("invalid audit token")
     return AUDIT_TOKEN.unpack(token)[1]
+
+
+def caller_uid(channel):
+    uid = peer_uid(channel)
+    if audit_uid(channel) != uid:
+        raise PermissionError("peer_denied")
+    return uid

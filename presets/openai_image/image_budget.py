@@ -181,9 +181,11 @@ class ImageBudgetService:
             if tokens is not None and not settled:
                 incoming = tokens["input_tokens_details"]
                 outgoing = tokens["output_tokens_details"]
-                actual = self.policy.cost(incoming["text_tokens"], incoming["image_tokens"], outgoing["image_tokens"])
-                if actual > micros:
+                used = incoming["text_tokens"], incoming["image_tokens"]
+                if self.policy.cost(*used, outgoing["image_tokens"]) > micros:
                     db.execute("UPDATE metadata SET stopped = 1")
+                # The price table has no text output rate. Charge text at the image rate without stopping the seat.
+                actual = self.policy.cost(*used, outgoing["image_tokens"] + outgoing["text_tokens"])
                 images = len(reply.result["images"]) if "images" in reply.result else reply.result["overflow_images"]
                 db.execute("UPDATE charges SET images = ?, micros = ?, settled = 1 WHERE id = ? AND settled = 0",
                            (images, actual, request_id))

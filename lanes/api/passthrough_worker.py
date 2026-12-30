@@ -12,6 +12,7 @@ from time import monotonic, time
 from urllib.parse import urlsplit
 
 from portico.contracts import Deadline, ErrorCode, ProviderFailure
+from portico.credentials import contains_any_credential
 from portico.passthrough import (
     DATA_LIMIT, ERROR_LIMIT, RATE_LIMIT_HEADER_COUNT, FrameSink, InvalidCredential, Request,
     parse_json, valid_prefixed_header,
@@ -22,6 +23,7 @@ from portico.wire import MAX_HEAD_BYTES, WireError, remaining
 from portico.worker_exchange import receive_worker_request
 
 from .http_transport import _connect_tcp, _tls_context
+from .worker_http import contains_encoded_credential
 
 CONNECT_SECONDS = 5
 # Batched fetches take 1–1.6 s each on Mac; two items plus the next batch take a few seconds, leaving ample room before a stalled bridge returns request_timeout at 30 s.
@@ -218,10 +220,47 @@ def _send_body(sink, body):
         sink.data(body[offset:offset + DATA_LIMIT])
 
 
-def _relay(response, source, request, assignment, deadline, sink):
+def _check_response(text, secrets, *, clipped=False):
+    if (contains_any_credential(text, secrets, normalize_unicode=True)
+            or any(contains_encoded_credential(text, secret, clipped=clipped) for secret in secrets)):
+        raise WireError()
+
+
+def _stream(response, first, limit, deadline, sink, secrets):
+    # A credential cannot contain a line break. Release complete lines immediately.
+    # Bound an unfinished line with overlap for escaped characters and Base64 groups.
+    overlap = 6 * max(map(len, secrets)) + 8
+    pending = bytearray()
+    size = 0
+    data = first
+    while data:
+        size += len(data)
+        if size > limit:
+            raise WireError()
+        end = max(data.rfind(b"\n"), data.rfind(b"\r")) + 1
+        if end:
+            pending.extend(data[:end])
+            _check_response(pending.decode("utf-8", "replace"), secrets, clipped=True)
+            _send_body(sink, bytes(pending))
+            pending.clear()
+        pending.extend(data[end:])
+        if len(pending) >= DATA_LIMIT + overlap:
+            _check_response(pending.decode("utf-8", "replace"), secrets, clipped=True)
+            _send_body(sink, bytes(pending[:-overlap]))
+            del pending[:-overlap]
+        data = _read(response, DATA_LIMIT, deadline)
+    if pending:
+        _check_response(pending.decode("utf-8", "replace"), secrets, clipped=True)
+        _send_body(sink, bytes(pending))
+
+
+def _relay(response, source, request, assignment, deadline, sink, secrets):
     status = response.status
     route = request.route
     headers = _response_headers(response, route)
+    for name, value in headers.items():
+        _check_response(name, secrets)
+        _check_response(value, secrets)
     content_type = media_type(headers)
     # Prefix detection consumes bytes and reduces HTTPResponse.length.
     declared_length = response.length
@@ -244,13 +283,14 @@ def _relay(response, source, request, assignment, deadline, sink):
         reason = {401: "unauthorized", 429: "rate_limited"}.get(status, "error")
         code = f"{route.provider}_upstream_{reason}"
         headers["content-type"] = "application/json"
-        sink.start(status, headers)
         if route.error_body is not None:
             payload = route.error_body(status, code, upstream=True, body=body)
             if len(payload) > min(assignment.response_limit_bytes, ERROR_LIMIT):
                 payload = route.error_body(status, code, upstream=True)
         else:
             payload = json.dumps({"error": {"code": code}}).encode("ascii")
+        _check_response(payload.decode("utf-8"), secrets)
+        sink.start(status, headers)
         _send_body(sink, payload)
         return
     if request.json_success(headers):
@@ -260,6 +300,7 @@ def _relay(response, source, request, assignment, deadline, sink):
             json.loads(body.decode("utf-8"))
         else:
             parse_json(body)
+        _check_response(body.decode("utf-8"), secrets)
         sink.start(status, headers)
         _send_body(sink, body)
         return
@@ -281,16 +322,7 @@ def _relay(response, source, request, assignment, deadline, sink):
         raise WireError()
     source.first_expires = None
     sink.start(status, headers)
-    size = len(first)
-    sink.data(first)
-    while True:
-        data = _read(response, DATA_LIMIT, deadline)
-        if not data:
-            return
-        size += len(data)
-        if size > limit:
-            raise WireError()
-        sink.data(data)
+    _stream(response, first, limit, deadline, sink, secrets)
 
 
 def _https_connection(host, port, deadline, expires):
@@ -327,7 +359,7 @@ def forward(request, assignment, deadline, sink, *, upstream_url, credentials, c
             upstream.request(request.method, request.target, body=request.body or None, headers=headers)
             response, source = _response(channel, request.method, deadline)
             with response:
-                _relay(response, source, request, assignment, deadline, sink)
+                _relay(response, source, request, assignment, deadline, sink, (identity.access_token,))
 
 
 def run_passthrough_worker(channel, assignment, *, upstream_url, credentials, connect=None,

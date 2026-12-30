@@ -39,6 +39,8 @@ class PostinstallTests(TestCase):
             (self.root / "secrets" / account["binding"]["name"]).touch()
         for name in ("review.json", "accounts.json", "worker-bridge", "python/worker.py"):
             (self.root / name).touch()
+        self.agent = self.enterContext(patch.object(check, "GatewayAgent")).return_value
+        self.agent.ready.return_value = True
         self.report = Mock()
         self.access = Mock(side_effect=lambda path, mode: path.name in ("portico", "portico-gateway") and mode == os.X_OK)
         self.key = Mock(return_value="denied")
@@ -177,6 +179,13 @@ class PostinstallTests(TestCase):
                 with self.assertRaises(ProviderFailure) as failure:
                     resolve(snapshot, json.loads(body))
                 self.assertEqual(failure.exception.code, ErrorCode.INVALID_REQUEST)
+
+    def test_no_http_token_probe_without_running_gateway(self):
+        self.agent.ready.return_value = False
+        self.assertEqual(self.run_check(), 1)
+        self.agent.ready.assert_called_once_with(18765)
+        self.report.assert_any_call("gateway-process FAIL")
+        self.http.assert_not_called()
 
     def test_checks_gateway_with_token_file(self):
         require_presets("openai_compatible", "gemini")
