@@ -95,6 +95,16 @@ An independent reviewer checks the exact tar and the stage, then sends root the 
 
 Root runs the reviewed standalone `redeploy.sh` with `--python "$PYTHON_BIN"` and the five arguments `"$COMMIT" "$SOURCE_SHA256" "$APPROVED_SHA256" "$ARCHIVE" "$STAGE"`. Root avoids Git because repository configuration and objects can change the exported bytes. The script hashes a private copy before checking the embedded commit ID and extracting it. Follow the [Mac](../setup/mac/README.md#automated-replacement) or [Linux](../setup/linux/README.md#automated-replacement) instructions for paths, failure checks and recovery.
 
+Before step 3, the script copies the stage into `stage/` in the root-only workspace. Use directories and single-link regular files only. The limit is 512 MiB across all files, 20,000 entries and 64 directory levels. Verification compares packaged source files byte for byte with the trusted source. Installation reads the verified copy even if the original stage changes.
+
+Before removing the current deployment, Mac checks the staged worker bridge signature. Linux checks the host prerequisites, units, native dependencies and firewall rules with `nft --check`. The installer repeats the checks and requires the dedicated UIDs to have no running processes before creating accounts. A successful post-install review removes the private stage and the old trusted copy, then removes the workspace.
+
+### Resume removal
+
+After stopping jobs, removal closes each dedicated UID’s launchd user domain on Mac. On both platforms, it then sends TERM and then KILL as needed to processes running under the deployment’s dedicated UIDs. If any remain after five seconds, removal stops before deleting accounts and files. Investigate the reported UID and retry. Installation never signals existing processes.
+
+On Mac, removal clears user immutable and append-only flags on release files and directories without following symbolic links. Retained state stays in place. During removal, the protected `review.json` becomes `.removing.json` and then `.cleanup.json`. Leave these files in place. After correcting an error, rerun the same uninstall command with the original approval or repeat automated replacement. Use the trusted copy for the version being removed.
+
 ## Linux lane deployment
 
 Check x86_64, systemd as PID 1, unified cgroup v2 only, nftables, seccomp, pidfd/`SO_PEERPIDFD`, Python 3.13.x and direct HTTPS. Enabled Landlock ABI 7 or later is essential, usually requiring Linux 6.15 or newer. See the [Ubuntu 26.04 LTS procedure and feature probes](../setup/linux/README.md#prerequisites), including for WSL2.

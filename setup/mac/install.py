@@ -11,13 +11,14 @@ from setup.common.admin import BootstrapError, bootstrap_input
 from . import sections
 from .sections import secret_inputs
 from .admin import (DSCL, JOBS, LAUNCHCTL, account_identity, accounts, check_accounts_available,
-                    check_runner_groups, connection_groups, create_account, create_caller_group, flush_group_cache,
-                    job_order, protected, root_required, run, validate_destination, write_file)
+                    check_runner_groups, connection_groups, create_account, create_caller_group,
+                    flush_group_cache, job_order, protected, root_required, run, stop_processes, validate_destination, write_file)
 from .lane_plist import KEY_SOCKET
 from .python_release import verify
 from lanes.presets import command, using
 from .verify_review import MANIFEST, bundle, digest, installed
-from .session_deployment import check_retained_root, check_retained_state, prepare_directories, remove_release
+from .session_deployment import (check_retained_root, check_retained_state, clear_release_flags,
+                                 prepare_directories, remove_release)
 
 
 def bootstrap_files(settings, directory):
@@ -61,6 +62,11 @@ def prepare_state(root, manifest, jobs):
     prepare_directories(root, manifest.get("directories", {}))
     for finish in pending:
         finish()
+
+
+def check_stage(settings, stage):
+    sections.preflight(settings)
+    run("/usr/bin/codesign", "--verify", "--strict", str(stage / "release/worker-bridge"))
 
 
 def install(stage, approved, bootstrap_dir):
@@ -157,6 +163,9 @@ def _install(stage, approved, bootstrap_dir, manifest, files, raw):
     except BaseException:
         for path in reversed(loaded_jobs):
             run(LAUNCHCTL, "bootout", "system", str(path))
+        if loaded_jobs:
+            stop_processes(settings)
+            clear_release_flags(root)
         for path in staged_jobs:
             path.unlink()
         for path in reversed(created):

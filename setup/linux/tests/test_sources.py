@@ -120,6 +120,23 @@ class SecretSources(TestCase):
                 self.assertRaisesRegex(verify_review.UnitStateError, "InaccessiblePaths"):
             verify_review.verify_live(self.root, manifest)
 
+    def test_approved_bundle_requires_matching_source_bytes(self):
+        require_presets(*self.value["presets"])
+        stage = self.stage
+        verify_review.build(self.value, None, None, stage)
+        name = "python/adapters/file/__init__.py"
+        code = stage / name
+        code.chmod(0o644)
+        code.write_bytes(b"other source")
+        code.chmod(0o444)
+        review = stage / "review.json"
+        manifest = json.loads(review.read_bytes())
+        manifest["files"][name]["sha256"] = verify_review.digest(code.read_bytes())
+        review.chmod(0o600)
+        review.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "source"):
+            verify_review.bundle(stage, verify_review.digest(review.read_bytes()))
+
     def test_protected_copy(self):
         self.enterContext(patch.dict(os.environ, CREDENTIALS_DIRECTORY=str(self.base)))
         row = {"binding": dict(kind="file", name="fixture")}
@@ -263,6 +280,45 @@ class SecretSources(TestCase):
             uninstall.uninstall(self.root, approved, apply=False)
             uninstall.uninstall(self.root, approved, apply=True)
             self.assertFalse(self.root.exists())
+
+    def test_resume_user_removal_after_unit_files_are_gone(self):
+        require_presets(*self.value["presets"])
+        approved = verify_review.build(self.value, None, None, self.stage)
+        system = FakeSystem(self.base)
+        inputs = {Path(key).name: b"synthetic" for key in adapters.deployment(self.value).inputs}
+        with (system.context(), patch.object(install, "bootstrap_files", return_value=inputs),
+              patch("builtins.print")):
+            install.install(self.stage, approved, self.base / "inputs")
+            users = set(system.users)
+            system.fail = lambda args: args[0].endswith("/userdel") and users != system.users
+            with self.assertRaises(subprocess.CalledProcessError):
+                uninstall.uninstall(self.root, approved, apply=True)
+            self.assertEqual(len(users - system.users), 1)
+            system.fail = lambda args: False
+            with patch.object(admin, "verify_accounts", return_value=(users - system.users, set())):
+                uninstall.uninstall(self.root, approved, apply=True)
+            self.assertFalse(system.users or system.groups or self.root.exists())
+
+    def test_install_rejects_process_without_account(self):
+        uid = self.value["bridge_uid"]
+        with (patch.object(admin, "check_available"), patch.object(admin.pwd, "getpwall", return_value=[]),
+              patch.object(admin, "caller_users"), patch.object(admin, "connection_groups", return_value=[]),
+              patch.object(admin, "processes", return_value=[(42, {uid})]),
+              self.assertRaisesRegex(ValueError, str(uid))):
+            admin.check_accounts_available(self.value)
+
+    def test_process_status_includes_saved_uid(self):
+        entry = self.base / "42"
+        entry.mkdir()
+        (entry / "status").write_bytes(b"Name: worker\nUid:\t503\t503\t65001\t503\n")
+        with patch.object(Path, "iterdir", return_value=[entry, self.base / "43"]):
+            self.assertEqual(list(admin.processes()), [(42, {503, 65001})])
+
+    def test_nft_and_native_checks_use_stage(self):
+        with (patch.object(admin, "run") as run, patch.object(adapters, "deployment") as plan):
+            install.check_stage(self.value, self.stage)
+            run.assert_called_once_with(admin.NFT, "--check", "-f", self.stage / "portico.nft")
+            plan.return_value.native.preflight.assert_called_once_with(self.stage)
 
     def check_as_caller(self):
         checks = {"proc-other-uid": True, "daemon-environment": True, "proc-memory": True}

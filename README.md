@@ -64,6 +64,8 @@ This layout has three goals:
 
 For a first install, start with the [Linux prerequisites](setup/linux/README.md#prerequisites) or [Mac prerequisites](setup/mac/README.md#prerequisites). Follow the steps to secure the approved source under root control and check Python and the entrance account before creating settings.
 
+For [automated replacement](docs/operations.md#automated-replacement), root copies the stage into a private workspace before review. Verification compares packaged sources byte for byte with the approved commit. Installation uses the same private copy.
+
 See [Choosing presets](docs/operations.md#choosing-presets) to keep only the lanes and seats you need. To preview the Linux template from the reviewed source root, run this optional command. It retrieves no keys and installs nothing.
 
 ```sh

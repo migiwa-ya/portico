@@ -16,7 +16,7 @@ from lanes.presets import current, command, deployment, using
 from setup.common import presets
 from lanes.hooks import activation_order, required_files, section_accounts, section_hooks, section_names
 from setup.common import verification_failure
-from setup.common.verify_review import MANIFEST, describe, digest, inspect, package_files as _packages, read_review
+from setup.common.verify_review import MANIFEST, describe, digest, inspect, package_files as _packages, read_review, verify_sources
 from . import admin, sections
 from runtime.linux.identity import validate_python
 from .lane_deployment import CALLER_GROUP_FIELDS, caller_settings, render, validate_sources
@@ -217,8 +217,8 @@ def _stage(stage, manifest):
     generated = approved_files(settings)
     reviewed_directories(manifest)
     plan = adapters.deployment(settings)
-    required = set(generated) | (plan.native.FILES if plan.native else set()) | {
-        "python/" + relative.as_posix() for relative, _ in package_files(settings=settings)}
+    sources = {"python/" + relative.as_posix(): path for relative, path in package_files(settings=settings)}
+    required = set(generated) | (plan.native.FILES if plan.native else set()) | sources.keys()
     if set(manifest["files"]) != required:
         raise ValueError("unexpected deployment file list")
     # Check ancestors too; common.inspect deliberately only checks the leaf.
@@ -235,6 +235,7 @@ def _stage(stage, manifest):
               if path.is_symlink() or not path.is_dir()}
     if actual != required | {MANIFEST}:
         raise ValueError("unreviewed stage files")
+    verify_sources(files, sources)
     if any(files[name] != pair for name, pair in generated.items()):
         raise ValueError("generated configuration differs from reviewed settings")
     if plan.native:
@@ -414,7 +415,7 @@ def _allowed_reason(reason, action):
         return reason
     if action == "bundle" and reason in {
         "unexpected deployment file list", "invalid manifest path", "symlink or non-directory in bundle",
-        "unreviewed stage files", "generated configuration differs from reviewed settings",
+        "packaged source differs from trusted copy", "unreviewed stage files", "generated configuration differs from reviewed settings",
         "native build inspection mismatch", "native library must be inside reviewed deployment",
         "expected native x86_64 ELF", "unapproved ELF library search path", "native library must be a shared object",
     }:

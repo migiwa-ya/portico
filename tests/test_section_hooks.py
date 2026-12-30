@@ -114,7 +114,7 @@ class SectionTests(TestCase):
         self.assertEqual(postinstall_check.check_sections(root, runtime, reports.append,
                                                          access=self.fail, registered=self.fail), 0)
         self.assertEqual(reports, ["fixture PASS"])
-        with patch.object(admin, "run") as run:
+        with patch.object(admin, "run") as run, patch.object(admin, "processes", return_value=[]):
             admin.stop_services(root, self.data, ["other.socket"], [service], [])
             self.assertEqual([c.args[2:] for c in run.call_args_list], [(service,), ("other.socket",)])
 
@@ -351,7 +351,7 @@ class SectionTests(TestCase):
         self.register(sections.LinuxSection(drain=guard, accounts=lambda config: (config,)))
         root = Path(self.data["root"])
         with (patch.object(admin, "run", side_effect=lambda *args: events.append(args[1])),
-              patch.object(Path, "iterdir", return_value=[])):
+              patch.object(admin, "processes", return_value=[])):
             admin.stop_services(root, self.data, ["sample.socket"], [], ["sample.timer"])
         self.assertEqual(events, ["enter", "disable", "stop", "exit"])
         manifest = {"settings": self.data, "files": {"systemd/sample.socket": {}}}
@@ -361,8 +361,9 @@ class SectionTests(TestCase):
               patch.object(admin, "run") as run, self.assertRaises(OSError)):
             remove()
         run.assert_not_called()
-        process = SimpleNamespace(name="42", stat=lambda: SimpleNamespace(st_uid=self.data["fixture"]["uid"]))
-        with (patch.object(Path, "iterdir", return_value=[process]), patch.object(admin, "run") as run,
+        process = (42, {self.data["fixture"]["uid"]})
+        with (patch.object(admin, "processes", return_value=[process]), patch.object(admin, "run") as run,
+              patch("setup.common.admin.time.monotonic", side_effect=[0, 5]),
               self.assertRaisesRegex(ValueError, "dedicated process still running")):
             remove()
         run.assert_called_once_with(admin.SYSTEMCTL, "stop", "sample.socket")

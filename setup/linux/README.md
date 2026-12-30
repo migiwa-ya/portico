@@ -570,7 +570,7 @@ sudo /bin/sh /root/portico-redeploy.sh --python "$PYTHON_BIN" \
 
 Pass the approved Python executable with `--python` and supply all five positional arguments. Before the commit, optionally add `--trusted /usr/local/src/portico` and `--bootstrap /root/portico-bootstrap` with your own directory paths. The paths shown are the defaults. Use absolute paths. Only root may own or write the interpreter, trusted copy, bootstrap directory and their ancestors. Avoid symlinks and parent traversal in these paths. Prepare the trusted parent first and reuse the same trusted location on every update.
 
-Set `ARCHIVE` to the absolute path of a regular tar file up to 128 MiB and `STAGE` to the absolute path of the reviewed bundle directory. A regular user may own both. Their ancestors may be symlinks. Keep both outside the trusted copy and deployment. The stage must not contain either directory. Keep the trusted copy separate from Python and bootstrap inputs too.
+Set `ARCHIVE` to the absolute path of a regular tar file up to 128 MiB and `STAGE` to the absolute path of the reviewed bundle directory. A regular user may own both. Their ancestors may be symlinks. The stage accepts directories and single-link regular files up to 512 MiB in total. Keep both outside the trusted copy and deployment. The stage must not contain either directory. Keep the trusted copy separate from Python and bootstrap inputs too.
 
 Read the reason after `!! stopped at:`. The old deployment keeps running through step 3. Failures in steps 1 and 2 remove the temporary workspace.
 
@@ -578,11 +578,11 @@ Read the reason after `!! stopped at:`. The old deployment keeps running through
 | --- | --- | --- |
 | Before 1/6 | Check paths and permissions. | Inspect the reported path, its ancestors and the trusted parent. |
 | 1/6 | Copy the tar into a private workspace and check the copy against `SOURCE_SHA256`. | Check file type, size, free space and the independently approved digest. Reject a mismatch. |
-| 2/6 | Check the global pax `comment` against `COMMIT`, inspect all entries, extract and record `COMMIT`. | Use an unprefixed tar from the approved commit. Allow only regular files and directories with relative paths, no `..` components and no special permission bits. |
-| 3/6 | Verify the bundle before reading its destination. Check the trusted copy, Python and key inputs. | Match the stage and approval to the commit. Check the Python path and hash and the reported input condition. Restore the installed version’s trusted copy if needed. If only `ROOT` is missing, write the current deployment’s absolute path into `ROOT` beside `COMMIT` as root. |
-| 4/6 | Skip removal on first install. Otherwise compare the displayed commit with the installation record and check the dry run. Enter exactly `y` only if both match. | Declining leaves the deployment unchanged. If removal started, check for leftover resources and retained state before retrying. |
-| 5/6 | Switch trusted copies and install. | Check rollback, `review.json` and `old/` in the printed workspace. Follow [recovery](#recover-from-a-failed-replacement). |
-| 6/6 | Verify the installation before deleting the old copy. | Check the installed files, systemd units, nftables rules and sockets and any remaining workspace. Preserve the old copy while investigating. |
+| 2/6 | Check the global pax `comment` against `COMMIT`, inspect all entries, extract and record `COMMIT`. Copy the stage into the private workspace. | Use an unprefixed tar from the approved commit. Allow only regular files and directories with relative paths, no `..` components and no special permission bits. |
+| 3/6 | Verify the private bundle and compare packaged sources with the commit. Check the units and firewall rules with `systemd-analyze` and `nft --check`. Check the trusted copy, Python and key inputs. | Match the stage and approval to the commit. Check the Python path and hash and the reported input condition. Restore the installed version’s trusted copy if needed. If only `ROOT` is missing, write the current deployment’s absolute path into `ROOT` beside `COMMIT` as root. |
+| 4/6 | Skip removal on first install. Otherwise compare the displayed commit with the installation record and check the dry run. Enter exactly `y` only if both match. | Declining leaves the deployment unchanged. If removal started, follow [Resume removal](../../docs/operations.md#resume-removal). |
+| 5/6 | Switch trusted copies and install from the private stage. | Check rollback, `review.json` and `old/` in the printed workspace. Follow [recovery](#recover-from-a-failed-replacement). |
+| 6/6 | Verify the installation before deleting the old copy, private stage and workspace. | Check the installed files, systemd units, nftables rules and sockets and any remaining workspace. Preserve the old copy while investigating. |
 
 Success prints `redeployed <commit> (approval <approval value>)`.
 

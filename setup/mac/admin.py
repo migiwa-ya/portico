@@ -6,11 +6,13 @@ import os
 import pwd
 import re
 import stat
+import subprocess
 from uuid import uuid4
 
 from .callers import settings_callers
 from setup.common.admin import accounts as _accounts
-from setup.common.admin import check_available, root_required, run, write_file, protected as _protected
+from setup.common.admin import (check_available, check_processes, dedicated_uids, root_required, run, write_file,
+                                protected as _protected)
 
 PRIVILEGED_GIDS = frozenset({0, 80})
 JOBS = Path("/Library/LaunchDaemons")
@@ -171,6 +173,22 @@ def caller_users(settings, *, installed=False):
     return users
 
 
+def processes():
+    rows = run("/bin/ps", "-A", "-o", "pid=", "-o", "ruid=", "-o", "uid=", "-o", "svuid=").splitlines()
+    if not rows:
+        raise ValueError("empty process list")
+    for row in rows:
+        pid, real, effective, saved = map(int, row.split())
+        yield pid, {real, effective, saved}
+
+
+def stop_processes(settings):
+    # launchd restarts per-user helpers such as distnoted until their domain is gone.
+    for uid in dedicated_uids(settings, accounts(settings)):
+        subprocess.run([LAUNCHCTL, "bootout", f"user/{uid}"], stderr=subprocess.DEVNULL, timeout=30)
+    check_processes(settings, accounts(settings), processes, terminate=True)
+
+
 def check_accounts_available(settings):
     primary_gids = {user.pw_gid for user in pwd.getpwall()}
     for name, uid in accounts(settings):
@@ -186,7 +204,9 @@ def check_accounts_available(settings):
             raise ValueError("connection group already exists")
         if gid in primary_gids:
             raise ValueError("connection group GID already in use")
-    return caller_users(settings)
+    users = caller_users(settings)
+    check_processes(settings, accounts(settings), processes)
+    return users
 
 
 def verify_callers(settings):

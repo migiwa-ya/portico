@@ -73,17 +73,22 @@ def inspect(path, approved):
     return approved["mode"], data
 
 
+def verify_sources(files, sources):
+    if any(files[name][1] != path.read_bytes() for name, path in sources.items()):
+        raise ValueError("packaged source differs from trusted copy")
+
+
 def bundle(stage, expected, *, approved_files, package_files):
     manifest = read_review((stage / MANIFEST).read_bytes(), expected)
     settings = manifest["settings"]
     generated = approved_files(settings)
     rows = manifest["files"]
-    required = set(generated) | {"release/worker-bridge"} | {
-        "release/python/" + relative.as_posix() for relative, _ in package_files
-    }
+    sources = {"release/python/" + relative.as_posix(): path for relative, path in package_files}
+    required = set(generated) | {"release/worker-bridge"} | sources.keys()
     if set(rows) != required:
         raise ValueError("unexpected deployment file list")
     files = {name: inspect(stage / name, row) for name, row in rows.items()}
+    verify_sources(files, sources)
     if any(files[name] != value for name, value in generated.items()):
         raise ValueError("generated configuration differs from reviewed settings")
     return manifest, files

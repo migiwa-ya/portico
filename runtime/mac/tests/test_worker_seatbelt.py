@@ -18,6 +18,7 @@ class WorkerSeatbeltTests(TestCase):
 (deny file-write*)
 (allow file-write* (subpath (param "WORKER_SCRATCH")))
 (deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny file-write-flags)
 (deny network*)
 (allow network-outbound
     (remote tcp "*:443")
@@ -30,6 +31,12 @@ class WorkerSeatbeltTests(TestCase):
             with self.subTest(scratch=scratch, bridge=bridge), self.assertRaises(ValueError):
                 apply_worker_seatbelt(scratch, bridge, Path("/state/sessions"))
 
+
+    def test_worker_state_does_not_restore_flags(self):
+        with patch("runtime.mac.worker_seatbelt._apply") as apply:
+            apply_worker_seatbelt(Path("/scratch"), Path("/bridge"), Path("/state"), worker_state=Path("/state/own"))
+        profile = apply.call_args.args[0]
+        self.assertGreater(profile.rfind("(deny file-write-flags)"), profile.rfind("(allow file-read* file-write*"))
 
     def test_session_state_is_passed_to_profile(self):
 
@@ -67,7 +74,19 @@ for path in paths:
             pass
         else:
             raise AssertionError(f"sandbox allowed access to {path}")
-(root / "scratch/probe").write_bytes(b"ok")
+import os, stat
+probe = root / "scratch/probe"
+probe.write_bytes(b"ok")
+probe.chmod(0o600)
+for flag in (stat.UF_IMMUTABLE, stat.UF_APPEND):
+    try:
+        os.chflags(probe, flag)
+    except PermissionError:
+        pass
+    else:
+        os.chflags(probe, 0)
+        raise AssertionError("worker changed file flags")
+probe.unlink()
 """
         with TemporaryDirectory() as directory:
             root = Path(directory).resolve()

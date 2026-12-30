@@ -26,6 +26,7 @@ approval = sha256(layout.encode()).hexdigest()
 action = __spec__.name.split(".")[-1]
 if action == "install":
     assert sys.argv[2] == approval
+    assert (Path(sys.argv[1]) / "payload").read_bytes() == b"approved"
     if os.environ["FAIL"] == "install":
         raise SystemExit(1)
     assert not review.exists()
@@ -36,6 +37,7 @@ else:
     assert entry.read_text() == review.read_text() == layout
     assert approval in sys.argv
     if action == "uninstall" and "--apply" in sys.argv:
+        (root.parent / "stage/payload").write_bytes(b"changed")
         entry.unlink()
         review.unlink()
     if action == "verify_review" and os.environ["FAIL"] == "verify":
@@ -49,20 +51,26 @@ import os
 JOBS = Path("/")
 def protected(*args, **kwargs): pass
 def validate_destination(settings): return Path(settings["root"])
-def verify_runtime(settings):
+def verify_host(settings):
     if os.environ["FAIL"] == "hash": raise ValueError()
-def verify_tools(settings): pass
 def verify_units(files):
     if os.environ["FAIL"] == "units": raise ValueError("systemd unit verification failed")
 """
 
 CHECKS = """
 def bundle(stage, digest):
+    assert (stage / "payload").read_bytes() == b"approved"
+    assert stage.parent.name.startswith("trusted.work.")
     if os.environ["FAIL"] == "io": raise OSError("missing file")
     if os.environ["FAIL"] == "unicode": raise UnicodeError("decoder details")
     if os.environ["FAIL"] == "approval": raise ValueError()
     executable = "different" if os.environ["FAIL"] == "python" else os.environ["BIN"]
     return {"settings": {"root": os.environ["TARGET"], "python": {"executable": executable}}}, {"portico.nft": (0o444, b"rules")}
+
+def check_stage(settings, stage):
+    assert stage.parent.name.startswith("trusted.work.")
+    assert (stage / "payload").read_bytes() == b"approved"
+    if os.environ["FAIL"] == "stage_check": raise ValueError("stage check failed")
 
 def check_resolvers(settings, rules):
     assert rules == b"rules"
@@ -166,6 +174,7 @@ class RedeployTests(TestCase):
         inputs.mkdir(exist_ok=True)
         (inputs / "fixture").write_text("synthetic-input-marker")
         (self.base / "stage").mkdir(exist_ok=True)
+        (self.base / "stage/payload").write_bytes(b"approved")
         root = self.base / "root"
         trusted = self.base / "trusted"
         python = Path(sys.executable).resolve()
@@ -263,6 +272,35 @@ class RedeployTests(TestCase):
                 self.base = Path(folder).resolve()
                 self.replace(platform, "setup", rewrite=True)
 
+    def test_stage_copy_rejects_links_special_files_and_excess_bytes(self):
+        from setup.redeploy import copy_stage
+        with TemporaryDirectory() as directory:
+            base = Path(directory)
+            source = base / "source"
+            source.mkdir()
+            (source / "file").write_bytes(b"1234")
+            child = source / "child"
+            for kind in ("symlink", "fifo", "large"):
+                with self.subTest(kind=kind):
+                    if kind == "symlink":
+                        child.symlink_to(base)
+                    elif kind == "fifo":
+                        os.mkfifo(child)
+                    else:
+                        child.write_bytes(b"1234")
+                    with self.assertRaises(ValueError):
+                        copy_stage(source, base / kind, limit=7)
+                    child.unlink()
+
+    def test_private_stage_survives_input_change_during_removal(self):
+        for platform in ("mac", "linux"):
+            with self.subTest(platform=platform), TemporaryDirectory() as folder:
+                self.base = Path(folder).resolve()
+                self.replace(platform, "setup")
+                self.replace(platform, "runtime")
+                self.assertEqual((self.base / "stage/payload").read_bytes(), b"changed")
+                self.assertFalse(list(self.base.glob("trusted.work.*")))
+
     def test_no_git_or_legacy_invocation(self):
         for platform in ("mac", "linux"):
             script = REPO / "setup" / platform / "redeploy.sh"
@@ -323,7 +361,7 @@ class RedeployTests(TestCase):
                 self.base = Path(folder).resolve()
                 self.replace(platform, "setup")
                 (self.base / "root/state").mkdir()
-                for failure in ("approval", "destination", "overlap", "python", "hash", "inputs",
+                for failure in ("approval", "stage_check", "destination", "overlap", "python", "hash", "inputs",
                                 "format", "io", "unicode", "cancel", "alias", "root_alias",
                                 *(("resolvers", "units") if platform == "linux" else ("retained",)), "no_root"):
                     self.replace(platform, "runtime", failure)

@@ -64,3 +64,46 @@ class AdminTests(TestCase):
             with self.assertRaises(PermissionError):
                 admin.write_file(broken, b"fixture", 0o444)
             self.assertFalse(broken.exists())
+
+
+class ProcessTests(TestCase):
+    settings = dict(caller_uid=503, callers={"human": {"uid": 504}})
+    accounts = [("worker", 65001)]
+
+    def setUp(self):
+        self.kill = self.enterContext(patch.object(admin.subprocess, "run"))
+        self.enterContext(patch.object(admin.time, "sleep"))
+        self.enterContext(patch.object(admin.pwd, "getpwall", return_value=[]))
+        self.owner = self.enterContext(patch.object(admin.pwd, "getpwuid",
+                                                    return_value=SimpleNamespace(pw_name="worker")))
+
+    def test_install_refuses_leftovers_without_signalling(self):
+        with self.assertRaisesRegex(ValueError, "65001"):
+            admin.check_processes(self.settings, self.accounts, lambda: [(10, {65001})])
+        self.kill.assert_not_called()
+
+    def test_protected_or_ambiguous_identity_never_signalled(self):
+        for uid in (0, 503, 504, True, -1, 2**32):
+            with self.subTest(uid=uid), self.assertRaises(ValueError):
+                admin.check_processes(self.settings, [("worker", uid)], lambda: [(10, {uid})], terminate=True)
+        for process in ((1, {65001}), (-1, {65001}), (42, {65001, 0}), (42, {65001, 504})):
+            with self.subTest(process=process), self.assertRaises(ValueError):
+                admin.check_processes(self.settings, self.accounts, lambda: [process], terminate=True)
+        self.owner.return_value.pw_name = "another"
+        with self.assertRaisesRegex(ValueError, "mismatch"):
+            admin.check_processes(self.settings, self.accounts, lambda: [(42, {65001})], terminate=True)
+        self.kill.assert_not_called()
+
+    def test_only_dedicated_uid_signals_and_wait_for_exit(self):
+        other = [(10, {0}), (11, {504}), (12, {503}), (13, {65002})]
+        active = other + [(42, {65001})]
+        scan = Mock(side_effect=[active, active, other])
+        with patch.object(admin.time, "monotonic", side_effect=[0, 0, 0, 3, 3]):
+            admin.check_processes(self.settings, self.accounts, scan, terminate=True)
+        self.assertEqual(scan.call_count, 3)
+        self.assertEqual([call.args[0] for call in self.kill.call_args_list],
+                         [["/bin/kill", "-TERM", "42"], ["/bin/kill", "-KILL", "42"]])
+        for call in self.kill.call_args_list:
+            self.assertEqual(call.kwargs["user"], 65001)
+            self.assertEqual(call.kwargs["group"], 65001)
+            self.assertEqual(call.kwargs["extra_groups"], ())

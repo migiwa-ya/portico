@@ -4,8 +4,9 @@ from contextlib import suppress
 import os
 from pathlib import Path
 import re
-import shutil
 import stat
+
+from setup.common.uninstall import remove_release
 
 STATE = "state"
 SESSIONS = "state/sessions"
@@ -124,16 +125,3 @@ def check_retained_root(root, directories):
     if {path.name for path in root.iterdir()} != {STATE}:
         raise ValueError("deployment target already exists")
     verify_directories(root, directories, allow_missing=True)
-
-
-def remove_release(root):
-    if not os.path.lexists(root / STATE):
-        shutil.rmtree(root)
-        return
-    for path in root.iterdir():
-        if path.name == STATE:
-            continue
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
