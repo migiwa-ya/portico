@@ -5,11 +5,7 @@ import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from unittest import TestCase
-
-from setup.linux.tests import require_linux
-
-require_linux()
+from unittest import TestCase, skipUnless
 
 from runtime.linux.artifacts import ENV
 from runtime.linux.worker_sandbox import landlock_abi, seccomp_instructions
@@ -50,11 +46,12 @@ if mode == 'api':
     result['fork'] = denied(os.fork)
     result['exec'] = denied(lambda: os.execv('/usr/bin/true', ['true']))
     libc = ctypes.CDLL(None, use_errno=True)
-    for number in (58, 322):
+    for number in (58, 197, 322, 463, 466, 469):
         assert libc.syscall(number, -1, 0, 0, 0, 0) == -1
         assert ctypes.get_errno() == errno.EPERM
-    assert libc.syscall(435, 0, 0) == -1
-    assert ctypes.get_errno() == errno.ENOSYS
+    for number in (435, 470):
+        assert libc.syscall(number, 0, 0) == -1
+        assert ctypes.get_errno() == errno.ENOSYS
     result['metadata'] = denied(lambda: os.setsid())
     done = []
     thread = threading.Thread(target=lambda: done.append('thread'))
@@ -165,7 +162,20 @@ print(json.dumps({'unconfined_pidfd_getfd': 'success' if duplicate >= 0 else 'EP
 '''
 
 
+@skipUnless(sys.platform == "linux", "requires Linux")
 class WorkerSandboxTests(TestCase):
+    def test_x86_64_uapi_attribute_numbers(self):
+        header = Path("/usr/include/x86_64-linux-gnu/asm/unistd_64.h")
+        if not header.is_file():
+            self.skipTest("requires x86_64 Linux UAPI headers")
+        definitions = {line.split()[1]: line.split()[2] for line in header.read_text().splitlines()
+                       if line.startswith("#define __NR_")}
+        for name, number in (("removexattr", 197), ("setxattrat", 463), ("removexattrat", 466), ("file_setattr", 469)):
+            with self.subTest(name=name):
+                if "__NR_" + name not in definitions:
+                    self.skipTest("older UAPI headers")
+                self.assertEqual(definitions["__NR_" + name], str(number))
+
     def test_session_worker_cannot_read_or_mutate_same_uid_ledger(self):
         self.check_ledger_isolation("colab-gpu")
 
@@ -248,12 +258,14 @@ class WorkerSandboxTests(TestCase):
         result = json.loads(self.probe("ca"))
         self.assertGreater(result["cert_store"]["x509_ca"], 0, result)
 
+
+class SeccompTests(TestCase):
     def test_bpf_handles_native_arch_x32_and_all_entrypoints(self):
         # Tiny interpreter verifies actual BPF jump targets and argument policy,
         # including syscalls a normal Python program cannot invoke safely.
-        def run(number, arg0=0, arg1=0, architecture=0xc000003e):
+        def run(number, arg0=0, arg1=0, architecture=0xc000003e, profile="worker"):
             data = {0: number, 4: architecture, 16: arg0, 24: arg1, 48: 0x1000}
-            code = seccomp_instructions()
+            code = seccomp_instructions(profile)
             pc, accumulator = 0, 0
             while pc < len(code):
                 op, yes, no, value = code[pc]
@@ -261,6 +273,8 @@ class WorkerSandboxTests(TestCase):
                     accumulator = data[value]
                 elif op == 0x54:
                     accumulator &= value
+                elif op == 0x25:
+                    pc += yes if accumulator > value else no
                 elif op in (0x15, 0x45):
                     matches = accumulator == value if op == 0x15 else bool(accumulator & value)
                     pc += yes if matches else no
@@ -271,6 +285,13 @@ class WorkerSandboxTests(TestCase):
                 pc += 1
             self.fail("BPF fell through")
         allow, deny = 0x7fff0000, 0x50000 | errno.EPERM
+        for profile in ("worker", "intake", "service", "launcher", "offline", "fetch"):
+            for number in (197, 198, 199, 463, 466, 469):
+                self.assertEqual(run(number, profile=profile), deny, (profile, number))
+            for number in (464, 465, 468):
+                self.assertEqual(run(number, profile=profile), allow, (profile, number))
+            for number in (470, 1024):
+                self.assertEqual(run(number, profile=profile), 0x50000 | errno.ENOSYS, (profile, number))
         for number in (57, 58, 59, 322, 425, 426, 427, 101, 310, 311, 109, 112):
             self.assertEqual(run(number), deny, number)
         self.assertEqual(run(56, 0x10900), allow)

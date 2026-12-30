@@ -15,6 +15,7 @@ PROFILE = """(version 1)
 (deny file-write*)
 (allow file-write* (subpath (param "WORKER_SCRATCH")))
 (deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny file-write-flags)
 (deny network*)
 (allow network-outbound
     (remote tcp "*:443")
@@ -33,6 +34,7 @@ def apply_worker_seatbelt(scratch: Path, bridge: Path, session_state: Path, *, w
             raise ValueError("invalid worker state path")
         params["WORKER_STATE"] = worker_state
         profile += '(allow file-read* file-write* (subpath (param "WORKER_STATE")))\n'
+        profile += "(deny file-write-flags)\n"
     _apply(profile, **params)
 
 
@@ -42,6 +44,7 @@ INTAKE_PROFILE = """(version 1)
 (deny process-exec*)
 (deny file-write*)
 (allow file-write* (subpath (param "INTAKE_STATE")))
+(deny file-write-flags)
 (deny network*)
 (allow network-inbound (local unix-socket (path-literal (param "INTAKE_SOCKET"))))
 (allow network-outbound

@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 from collections import deque
 
 from setup.common.settings import settings_callers as _settings_callers
-from setup.common.admin import accounts as base_accounts, check_available, root_required, write_file
+from setup.common.admin import accounts as base_accounts, check_available, check_processes, root_required, write_file
 from runtime.linux.artifacts import command as run, inspect_elf
 from lanes.hooks import shared_directories
 from .sections import bindings, caller_groups, registered
@@ -58,16 +58,24 @@ def stop_services(root, settings, sockets, services, timers):
                     services = [unit for unit in services if unit not in group]
         if sockets or services:
             run(SYSTEMCTL, "stop", *sockets, *services)
-        if any(hooks.drain for _, hooks in registered(settings)):
-            # Never remove the firewall or recycle a UID with a remaining process.
-            dedicated = {uid for _, uid in accounts(settings)}
-            for entry in Path("/proc").iterdir():
-                if entry.name.isdecimal():
-                    try:
-                        if entry.stat().st_uid in dedicated:
-                            raise ValueError("dedicated process still running")
-                    except (FileNotFoundError, ProcessLookupError):
-                        continue
+        check_processes(settings, accounts(settings), processes, terminate=True)
+
+
+def processes():
+    # /proc directory ownership can change when the process is non-dumpable.
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdecimal():
+            try:
+                with (entry / "status").open("rb") as status:
+                    for line in status:
+                        if line.startswith(b"Uid:"):
+                            _, real, effective, saved, fs = line.split()
+                            yield int(entry.name), {int(real), int(effective), int(saved), int(fs)}
+                            break
+                    else:
+                        raise ValueError("missing process UID")
+            except (FileNotFoundError, ProcessLookupError):
+                continue
 
 
 STAGING_MARKER = "user.portico.youtube"
@@ -388,6 +396,7 @@ def check_accounts_available(settings):
         if gid in primary_gids:
             raise ValueError("connection group GID already in use")
     caller_users(settings)
+    check_processes(settings, accounts(settings), processes)
 
 
 def verify_units(files):
@@ -410,7 +419,7 @@ def verify_units(files):
             raise ValueError("systemd unit verification failed")
 
 
-def preflight(settings):
+def verify_host(settings):
     root_required()
     match = re.match(r"(\d+)\.(\d+)", platform.release())
     if not match or tuple(map(int, match.groups())) < (6, 9):
@@ -427,13 +436,18 @@ def preflight(settings):
     root = validate_destination(settings)
     protected(root.parent, directory=True)
     protected(UNITS, directory=True)
-    if os.path.lexists(root):
-        check_retained_root(root, retained_directories(settings))
     verify_tools(settings)
     for name, hooks in registered(settings):
         if hooks.probe:
             hooks.probe(settings[name])
     verify_runtime(settings)
+    return root
+
+
+def preflight(settings):
+    root = verify_host(settings)
+    if os.path.lexists(root):
+        check_retained_root(root, retained_directories(settings))
     check_accounts_available(settings)
     for name, hooks in registered(settings):
         addresses = hooks.listeners(settings[name]) if hooks.listeners else ()
@@ -444,22 +458,47 @@ def preflight(settings):
     return root
 
 
-def verify_accounts(settings):
-    group = grp.getgrnam(settings["bridge_group"])
-    if group.gr_gid != settings["bridge_gid"]:
-        raise ValueError("connection group identity mismatch")
+def _absent(name, number, by_name, by_number):
+    try:
+        by_name(name)
+    except KeyError:
+        try:
+            by_number(number)
+        except KeyError:
+            return True
+        raise ValueError("dedicated identity reassigned") from None
+    return False
+
+
+def verify_accounts(settings, *, removing=False):
     dedicated = {uid: name for name, uid in accounts(settings)}
+    missing_users, missing_groups = set(), set()
+    if removing:
+        missing_users = {name for uid, name in dedicated.items()
+                         if _absent(name, uid, pwd.getpwnam, pwd.getpwuid)}
+        missing_groups = {name for name, gid in (*accounts(settings), *connection_groups(settings))
+                          if _absent(name, gid, grp.getgrnam, grp.getgrgid)}
     for uid, name in dedicated.items():
-        if pwd.getpwuid(uid).pw_name != name or grp.getgrgid(uid).gr_name != name:
+        if name not in missing_users and pwd.getpwuid(uid).pw_name != name:
             raise ValueError("dedicated account mismatch")
+        if name not in missing_groups:
+            group = grp.getgrnam(name)
+            if group.gr_gid != uid or group.gr_mem or grp.getgrgid(uid).gr_name != name:
+                raise ValueError("dedicated account mismatch")
     for user in pwd.getpwall():
         if (user.pw_gid == settings["bridge_gid"]
                 or user.pw_gid in dedicated and user.pw_name != dedicated[user.pw_gid]):
             raise ValueError("unexpected primary group member")
-    expected_members = bridge_members(settings)
-    if set(group.gr_mem) != expected_members:
-        raise ValueError("unexpected bridge group members")
+    expected_members = bridge_members(settings) - missing_users
+    if settings["bridge_group"] not in missing_groups:
+        group = grp.getgrnam(settings["bridge_group"])
+        if group.gr_gid != settings["bridge_gid"]:
+            raise ValueError("connection group identity mismatch")
+        if set(group.gr_mem) != expected_members:
+            raise ValueError("unexpected bridge group members")
     for name, uid in accounts(settings):
+        if name in missing_users:
+            continue
         user, primary = pwd.getpwnam(name), grp.getgrnam(name)
         if ((user.pw_uid, user.pw_gid, primary.gr_gid) != (uid, uid, uid)
                 or user.pw_shell != NOLOGIN or user.pw_dir != "/nonexistent"
@@ -474,6 +513,8 @@ def verify_accounts(settings):
         groups.append((settings["caller_group"], settings["caller_group_gid"], set(callers)))
     groups.extend((group.name, group.gid, set(dict(group.members))) for group in caller_groups(settings))
     for name, gid, expected in groups:
+        if name in missing_groups:
+            continue
         try:
             group = grp.getgrnam(name)
             reverse = grp.getgrgid(gid)
@@ -484,3 +525,4 @@ def verify_accounts(settings):
         members = set(group.gr_mem) | {user.pw_name for user in pwd.getpwall() if user.pw_gid == gid}
         if members != expected or {n for n, ids in callers.items() if gid in ids} != expected:
             raise ValueError("unexpected caller group members")
+    return missing_users, missing_groups

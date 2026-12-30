@@ -809,6 +809,8 @@ run_path(str(root / "python/runtime/linux/gateway.py"), run_name="__main__")
 table inet portico_main {
   chain output {
     type filter hook output priority 0; policy accept;
+    meta skuid 63003 oifname "lo" ip daddr 127.0.0.1 tcp dport 443 accept
+    oifname "lo" ip daddr 127.0.0.1 tcp dport 443 drop
     meta skuid 63001 ip daddr { 192.0.2.53 } udp dport 53 accept
     meta skuid 63001 ip daddr { 192.0.2.53 } tcp dport 53 accept
     meta skuid 63001 ip6 daddr { 2001:db8::53 } udp dport 53 accept
@@ -823,7 +825,6 @@ table inet portico_main {
     meta skuid 63002 fib daddr type local drop
     meta skuid 63002 tcp dport 443 accept
     meta skuid 63002 drop
-    meta skuid 63003 oifname "lo" ip daddr 127.0.0.1 tcp dport 443 accept
     meta skuid 63003 ip daddr { 192.0.2.40 } tcp dport 443 accept comment "colaboratory.googleapis.com:443"
     meta skuid 63003 ip6 daddr { 2001:db8::40 } tcp dport 443 accept comment "colaboratory.googleapis.com:443"
     meta skuid 63003 ip daddr { 192.0.2.41 } tcp dport 443 accept comment "oauth2.googleapis.com:443"
@@ -915,6 +916,7 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/run/WSL
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
@@ -996,6 +998,7 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/run/WSL
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
@@ -1068,6 +1071,7 @@ DirectoryMode=0711
 RemoveOnStop=yes
 FileDescriptorName=WorkerControl
 Service=portico-main-bridge.service
+Backlog=4096
 
 [Install]
 WantedBy=sockets.target
@@ -1090,6 +1094,7 @@ DirectoryMode=0711
 RemoveOnStop=yes
 FileDescriptorName=WorkerKey
 Service=portico-main-bridge.service
+Backlog=4096
 
 [Install]
 WantedBy=sockets.target
@@ -1115,6 +1120,7 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/run/WSL
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
@@ -1193,6 +1199,7 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/run/WSL
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
@@ -1276,6 +1283,7 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/run/WSL
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
@@ -1354,6 +1362,7 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/run/WSL
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
@@ -1432,6 +1441,7 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/run/WSL
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
@@ -1510,6 +1520,7 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/run/WSL
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
@@ -1588,6 +1599,7 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/run/WSL
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
@@ -1707,6 +1719,7 @@ UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=-/run/WSL
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
@@ -1787,11 +1800,14 @@ BindsTo=portico-main-nftables.service
 ===== systemd/user/portico-main-gateway.service =====
 [Unit]
 Description=Portico loopback gateway
+Requires=portico-main-gateway.socket
+After=portico-main-gateway.socket
 
 [Service]
 Type=exec
 ExecStart=/usr/local/lib/portico-main/portico-gateway
 Environment=PORTICO_PORT=18081
+Environment=PORTICO_GATEWAY_SOCKET=1
 Environment="PORTICO_LOCAL_TOKEN_FILE=/home/default/.config/portico/local-token"
 UnsetEnvironment=PORTICO_LOCAL_TOKEN
 Restart=on-failure
@@ -1805,3 +1821,14 @@ LimitCORE=0
 
 [Install]
 WantedBy=default.target
+
+===== systemd/user/portico-main-gateway.socket =====
+[Unit]
+Description=Portico loopback listener
+
+[Socket]
+ListenStream=127.0.0.1:18081
+FileDescriptorName=gateway
+
+[Install]
+WantedBy=sockets.target

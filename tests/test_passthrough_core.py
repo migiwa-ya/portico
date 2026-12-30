@@ -1,20 +1,22 @@
 """Exercise the stream protocol with a synthetic route and no enabled presets."""
 
+from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import replace
-from http.client import HTTPConnection
+from email.message import Message
+from http.client import HTTPConnection, HTTPResponse
 import socket
 import sys
 from time import monotonic
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
-from lanes.api.passthrough_worker import Credentials, run_passthrough_worker
+from lanes.api.passthrough_worker import Credentials, forward, run_passthrough_worker
 from lanes.passthrough import FORMATS, OPERATIONS, ROUTES, build_index, route_index
 from lanes.presets import using
-from portico.broker import Config
+from portico.broker import Broker, Config
 from portico.contracts import Deadline, ErrorCode, ProviderFailure
 from portico.credential_shapes import API_KEY_SHAPE
 from portico.passthrough import Request, RequestTooLarge, Route, request_head, stream_exchange
@@ -70,6 +72,24 @@ class PassthroughTests(TestCase):
         headers[b"connection"] = [b"x-test"]
         self.assertEqual(parse()[2:], (64, self.request.headers))
 
+    def test_partial_passthrough_headers_have_the_short_auth_deadline(self):
+        route = Mock(contract=ROUTE)
+        config = Config("fixture-local-token", concurrent=1)
+        with patch("portico.broker.AUTH_SECONDS", 0.1), \
+                Broker(config, SimpleNamespace(passthrough_routes=[route]), bind_and_activate=False) as server:
+            channel, client = socket.socketpair()
+            with channel, client:
+                client.settimeout(1)
+                client.sendall(b"POST /events HTTP/1.1\r\n")
+                server.process_request(channel, None)
+                self.assertTrue(server.slots.acquire(blocking=False))
+                server.slots.release()
+                with HTTPResponse(client) as response:
+                    response.begin()
+                    self.assertEqual(response.status, 504)
+                server.wait_for_requests(1)
+        route.admit.assert_not_called()
+
     def test_capacity_and_single_use_claim(self):
         seat = SimpleNamespace(shape="passthrough", preset=SimpleNamespace(id=ROUTE.lane))
         daemon = LaneDaemon(ROUTE.lane, 420, {}, launch=self.fail, snapshot=SimpleNamespace(enabled={"s": seat}),
@@ -110,6 +130,64 @@ class PassthroughTests(TestCase):
                 task.result()
             self.assertIn(b"authorization: Bearer demo-token", peer.recv(4096))
         return sink
+
+    def relay(self, sink, parts, *, status=200, content_type="text/event-stream", extra=None):
+        route = replace(ROUTE, json_post_response=True, response_headers={"content-type", "x-test"},
+                        error_body=lambda status, code, **kw: kw.get("body", b"{}"))
+        request = replace(self.request, route=route)
+        headers = Message()
+        headers["content-type"] = content_type
+        if extra:
+            headers["x-test"] = extra
+        response = MagicMock(status=status, headers=headers, length=None)
+        response.read1.side_effect = parts
+        with patch("lanes.api.passthrough_worker._response", return_value=(response, Mock())):
+            forward(request, replace(self.job, response_limit_bytes=1024 * 1024), Deadline(self.job.expires_at),
+                    sink, upstream_url=route.endpoint, credentials=lambda _: Credentials("demo-token"), connect=Mock())
+
+    def test_rejects_reflection_before_headers_and_buffered_bodies(self):
+        for status, body, header in ((200, b"{}", "demo-token"), (429, b'{"error":"demo-token"}', None),
+                                     (200, br'{"data":"demo\u002dtoken"}', None),
+                                     (200, b'{"data":"' + b64encode(b"Bearer demo-token") + b'"}', None)):
+            with self.subTest(status=status, body=body):
+                sink = Mock()
+                with self.assertRaises(WireError):
+                    self.relay(sink, [body, b""], status=status, content_type="application/json", extra=header)
+                sink.start.assert_not_called()
+                sink.data.assert_not_called()
+
+    def test_sse_flushes_events_before_next_read_and_blocks_split_credential(self):
+        event = b"data: ready\n\n"
+        for secret in (b"demo-token", b"demo%2Dtoken", b64encode(b"Bearer demo-token")):
+            sink = Mock()
+
+            def parts():
+                yield event
+                sink.data.assert_called_once_with(event)
+                yield b"data: " + secret[:4]
+                yield secret[4:-1]
+                yield secret[-1:] + b"\n\n"
+                yield b""
+
+            with self.subTest(secret=secret), self.assertRaises(WireError):
+                self.relay(sink, parts())
+            self.assertEqual(b"".join(c.args[0] for c in sink.data.call_args_list), event)
+
+    def test_sse_long_line_scans_bounded_overlap_across_frames(self):
+        sink = Mock()
+        parts = [b"." * 32768, b"." * 4096 + b"demo-", b"token\n\n", b""]
+        with self.assertRaises(WireError):
+            self.relay(sink, parts)
+        emitted = b"".join(c.args[0] for c in sink.data.call_args_list)
+        self.assertGreaterEqual(len(emitted), 32768)
+        self.assertNotIn(b"demo-", emitted)
+
+    def test_sse_long_line_and_partial_prefix_at_eof(self):
+        data = b"data: " + b"." * 200000 + b"demo-"
+        sink = Mock()
+        self.relay(sink, [data[pos:pos + 1024] for pos in range(0, len(data), 1024)] + [b""])
+        self.assertEqual(b"".join(c.args[0] for c in sink.data.call_args_list), data)
+        self.assertTrue(all(len(c.args[0]) <= 32768 for c in sink.data.call_args_list))
 
     def test_upstream_headers_and_stream_limit(self):
         response = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nX-Private: no\r\nContent-Length: 4\r\n\r\ndata"

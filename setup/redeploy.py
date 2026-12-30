@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from lanes.presets import using
-from setup.common.admin import BootstrapError
+from setup.common.admin import BootstrapError, deployment_review
 
 
 def contains(directory, path):
@@ -50,6 +50,66 @@ def raise_error(error):
     raise error
 
 
+def copy_stage(source, target, *, limit=512 * 1024 * 1024):
+    if not source.is_absolute() or ".." in source.parts or source == Path("/"):
+        raise ValueError("invalid stage path")
+    remaining = limit
+    entries = 20000
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
+
+    def copy_directory(parent, directory, depth):
+        nonlocal remaining, entries
+        if depth > 64:
+            raise ValueError("stage nesting limit exceeded")
+        directory.mkdir(mode=0o700)
+        with os.scandir(parent) as children:
+            for entry in children:
+                entries -= 1
+                if entries < 0:
+                    raise ValueError("stage entry limit exceeded")
+                before = entry.stat(follow_symlinks=False)
+                folder = stat.S_ISDIR(before.st_mode)
+                if not folder and (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1):
+                    raise ValueError("expected only directories and single-link regular files in stage")
+                fd = os.open(entry.name, flags | (os.O_DIRECTORY if folder else 0), dir_fd=parent)
+                try:
+                    info = os.fstat(fd)
+                    if not os.path.samestat(before, info) or info.st_mode != before.st_mode:
+                        raise ValueError("stage entry changed during copy")
+                    path = directory / entry.name
+                    if folder:
+                        copy_directory(fd, path, depth + 1)
+                        continue
+                    if info.st_size > remaining or info.st_nlink != 1 or info.st_mode & 0o7000:
+                        raise ValueError("invalid stage file or stage size limit exceeded")
+                    with path.open("xb") as output:
+                        while chunk := os.read(fd, min(1024 * 1024, remaining + 1)):
+                            remaining -= len(chunk)
+                            if remaining < 0:
+                                raise ValueError("stage size limit exceeded")
+                            output.write(chunk)
+                        if output.tell() != info.st_size:
+                            raise ValueError("stage file size changed during copy")
+                    path.chmod(stat.S_IMODE(info.st_mode))
+                finally:
+                    os.close(fd)
+
+    # Pin each ancestor after resolving permitted aliases outside the stage.
+    fd = os.open("/", flags | os.O_DIRECTORY)
+    ancestors = []
+    try:
+        for part in source.parts[1:]:
+            ancestors.append(os.fstat(fd))
+            child = os.open(part, flags | os.O_DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        ancestors.append(os.fstat(fd))
+        copy_directory(fd, target, 0)
+    finally:
+        os.close(fd)
+    return ancestors
+
+
 def preflight(platform, python, trusted, bootstrap, approved, archive, stage):
     if platform == "mac":
         from setup.mac import admin, install, verify_review
@@ -84,7 +144,7 @@ def preflight(platform, python, trusted, bootstrap, approved, archive, stage):
                 raise ValueError("invalid deployment directory")
         print(f"Checking trusted copy for {root}", flush=True)
         previous = previous_copy(trusted, platform, root)
-        review = root / "review.json"
+        review = deployment_review(root)
         if os.path.lexists(review):
             admin.protected(review)
             if not previous or not review.is_file():
@@ -99,12 +159,12 @@ def preflight(platform, python, trusted, bootstrap, approved, archive, stage):
         else:
             if settings["python"]["executable"] != str(python):
                 raise ValueError("unexpected Python executable")
-            admin.verify_runtime(settings)
-            admin.verify_tools(settings)
+            admin.verify_host(settings)
             admin.verify_units(files)
             install.check_resolvers(settings, files["portico.nft"][1])
             if root.exists():
                 verify_directories(root, verify_review.reviewed_directories(manifest), allow_missing=True)
+        install.check_stage(settings, stage)
         print("Checking bootstrap inputs", flush=True)
         try:
             install.bootstrap_files(settings, bootstrap)
@@ -124,17 +184,32 @@ def replace(platform, python, trusted, bootstrap, approved, archive, stage):
         subprocess.run([python, "-E", "-s", "-B", "-m", f"setup.{platform}.{module}", *args],
                        cwd=directory, check=True)
 
-    step = "3/6 verify bundle, destination, Python and key inputs"
+    step = "2/6 copy stage into private workspace"
     try:
         print(step, flush=True)
         if (new.name != "new" or work.parent != trusted.parent or not work.name.startswith(trusted.name + ".work.")
                 or os.path.lexists(old) or not (new / "COMMIT").is_file()):
             raise ValueError("unexpected replacement workspace")
+        try:
+            source = stage.parent.resolve(strict=True) / stage.name
+            if overlap(work, source) or overlap(trusted, source):
+                raise ValueError("stage overlaps replacement workspace or trusted copy")
+            stage = work / "stage"
+            ancestors = copy_stage(source, stage)
+        except Exception:
+            shutil.rmtree(work)
+            raise
+        step = "3/6 verify bundle, destination, Python and key inputs"
+        print(step, flush=True)
         root, previous, manifest, install = preflight(platform, python, trusted, bootstrap, approved, archive, stage)
+        if (source.is_relative_to(root) or root.is_relative_to(source)
+                or root.exists() and any(os.path.samestat(root.stat(), info) for info in ancestors)
+                or any(os.path.samestat(parent.stat(), ancestors[-1]) for parent in root.parents)):
+            raise ValueError("stage overlaps deployment")
         with (new / "ROOT").open("x") as record:
             print(root, file=record)
         commit = (new / "COMMIT").read_text().strip()
-        review = root / "review.json"
+        review = deployment_review(root)
         step = "4/6 remove current deployment"
         if review.exists():
             digest = sha256(review.read_bytes()).hexdigest()
@@ -152,6 +227,7 @@ def replace(platform, python, trusted, bootstrap, approved, archive, stage):
         else:
             print(f"4/6 no current deployment at {root}")
 
+        review = root / "review.json"
         step = "5/6 install"
         print(step, flush=True)
         if previous:
@@ -172,6 +248,7 @@ def replace(platform, python, trusted, bootstrap, approved, archive, stage):
         run(trusted, "verify_review", "installed", root, approved)
         if previous:
             shutil.rmtree(old)
+        shutil.rmtree(stage)
         work.rmdir()
         print(f"redeployed {commit} (approval {approved})")
     except Exception as error:

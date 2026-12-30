@@ -81,6 +81,62 @@ class SecretSources(TestCase):
         with self.assertRaisesRegex(ValueError, "unreviewed"):
             verify_review.bundle(self.stage, approved)
 
+    def test_system_services_hide_wsl_and_set_bridge_backlogs(self):
+        settings = fixture("linux-public")
+        require_presets(*settings["presets"])
+        files = verify_review.approved_files(settings)
+        root = settings["root"]
+        label = settings["label"]
+        for name, (_, data) in files.items():
+            if name.endswith(".service") and b"NoNewPrivileges=yes" in data:
+                self.assertIn(b"InaccessiblePaths=-/run/WSL\n", data, name)
+        relay = files[f"systemd/{label}-colab-egress.service"][1].decode()
+        paths = [path for line in relay.splitlines() if line.startswith("InaccessiblePaths=")
+                 for path in line.split("=")[1].split()]
+        private = [f"-{root}/{part}" for part in ("state", "jobs", "secrets", "run/keys")]
+        self.assertCountEqual(paths, ["-/run/WSL", *private])
+        for endpoint in ("control", "key"):
+            self.assertIn(b"Backlog=4096\n", files[f"systemd/{label}-{endpoint}.socket"][1])
+
+    def test_only_colab_lane_can_reach_the_proxy(self):
+        settings = fixture("linux-public")
+        require_presets(*settings["presets"])
+        files = verify_review.approved_files(settings)
+        rules = files["portico.nft"][1].decode()
+        lane = settings["accounts"]["colab-gpu"]["uid"]
+        listener = 'oifname "lo" ip daddr 127.0.0.1 tcp dport 443'
+        self.assertIn(f"    meta skuid {lane} {listener} accept\n    {listener} drop\n", rules)
+        self.assertLess(rules.index(listener + " drop"), rules.index("tcp dport 443 accept comment"))
+        self.assertFalse(any(f"meta skuid {lane} " in line and "dport 53 " in line for line in rules.splitlines()))
+        self.assertIn("colaboratory.googleapis.com:443", rules)
+        self.assertIn("oauth2.googleapis.com:443", rules)
+
+    def test_installed_checks_loaded_paths_even_for_idle_services(self):
+        name = "portico-t-sweep-fixture.service"
+        manifest = dict(settings=self.value, files=["systemd/" + name])
+        self.root.mkdir()
+        (self.root / "enabled-lanes.json").write_text("[]")
+        with patch.object(admin, "run", side_effect=[str(admin.UNITS / name), "", "-/other"]), \
+                self.assertRaisesRegex(verify_review.UnitStateError, "InaccessiblePaths"):
+            verify_review.verify_live(self.root, manifest)
+
+    def test_approved_bundle_requires_matching_source_bytes(self):
+        require_presets(*self.value["presets"])
+        stage = self.stage
+        verify_review.build(self.value, None, None, stage)
+        name = "python/adapters/file/__init__.py"
+        code = stage / name
+        code.chmod(0o644)
+        code.write_bytes(b"other source")
+        code.chmod(0o444)
+        review = stage / "review.json"
+        manifest = json.loads(review.read_bytes())
+        manifest["files"][name]["sha256"] = verify_review.digest(code.read_bytes())
+        review.chmod(0o600)
+        review.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "source"):
+            verify_review.bundle(stage, verify_review.digest(review.read_bytes()))
+
     def test_protected_copy(self):
         self.enterContext(patch.dict(os.environ, CREDENTIALS_DIRECTORY=str(self.base)))
         row = {"binding": dict(kind="file", name="fixture")}
@@ -225,6 +281,45 @@ class SecretSources(TestCase):
             uninstall.uninstall(self.root, approved, apply=True)
             self.assertFalse(self.root.exists())
 
+    def test_resume_user_removal_after_unit_files_are_gone(self):
+        require_presets(*self.value["presets"])
+        approved = verify_review.build(self.value, None, None, self.stage)
+        system = FakeSystem(self.base)
+        inputs = {Path(key).name: b"synthetic" for key in adapters.deployment(self.value).inputs}
+        with (system.context(), patch.object(install, "bootstrap_files", return_value=inputs),
+              patch("builtins.print")):
+            install.install(self.stage, approved, self.base / "inputs")
+            users = set(system.users)
+            system.fail = lambda args: args[0].endswith("/userdel") and users != system.users
+            with self.assertRaises(subprocess.CalledProcessError):
+                uninstall.uninstall(self.root, approved, apply=True)
+            self.assertEqual(len(users - system.users), 1)
+            system.fail = lambda args: False
+            with patch.object(admin, "verify_accounts", return_value=(users - system.users, set())):
+                uninstall.uninstall(self.root, approved, apply=True)
+            self.assertFalse(system.users or system.groups or self.root.exists())
+
+    def test_install_rejects_process_without_account(self):
+        uid = self.value["bridge_uid"]
+        with (patch.object(admin, "check_available"), patch.object(admin.pwd, "getpwall", return_value=[]),
+              patch.object(admin, "caller_users"), patch.object(admin, "connection_groups", return_value=[]),
+              patch.object(admin, "processes", return_value=[(42, {uid})]),
+              self.assertRaisesRegex(ValueError, str(uid))):
+            admin.check_accounts_available(self.value)
+
+    def test_process_status_includes_saved_uid(self):
+        entry = self.base / "42"
+        entry.mkdir()
+        (entry / "status").write_bytes(b"Name: worker\nUid:\t503\t503\t65001\t503\n")
+        with patch.object(Path, "iterdir", return_value=[entry, self.base / "43"]):
+            self.assertEqual(list(admin.processes()), [(42, {503, 65001})])
+
+    def test_nft_and_native_checks_use_stage(self):
+        with (patch.object(admin, "run") as run, patch.object(adapters, "deployment") as plan):
+            install.check_stage(self.value, self.stage)
+            run.assert_called_once_with(admin.NFT, "--check", "-f", self.stage / "portico.nft")
+            plan.return_value.native.preflight.assert_called_once_with(self.stage)
+
     def check_as_caller(self):
         checks = {"proc-other-uid": True, "daemon-environment": True, "proc-memory": True}
         env = {"PORTICO_PORT": "18765", "PORTICO_LOCAL_TOKEN": "synthetic-local-token"}
@@ -233,6 +328,7 @@ class SecretSources(TestCase):
         with (patch.object(os, "getuid", return_value=1000),
               patch.object(postinstall_check, "unit_registered", return_value=True),
               patch.object(postinstall_check, "unit_property", return_value="not-found"),
+              patch.object(postinstall_check, "GatewayAgent"),
               patch.object(postinstall_check, "check_requests", return_value=0)):
             status = postinstall_check.check(
                 self.root, env, reports.append, access=lambda path, mode: path.name in ("portico", "portico-gateway") and mode == os.X_OK,

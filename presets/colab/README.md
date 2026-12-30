@@ -20,7 +20,7 @@ To use the full 120 seconds for foreground `colab.exec`, review and set the depl
 
 ### Linux network settings
 
-`colab_egress` is a registered [Linux deployment settings section](deploy.py). To enable sessions, configure both the lane account and this section. During pre-install review, check the dedicated UID, fixed destinations, systemd listeners, and nftables rules.
+`colab_egress` is a registered [Linux deployment settings section](deploy.py). To enable sessions, configure both the lane account and this section. During pre-install review, check the dedicated UID, fixed destinations, systemd listeners, and nftables rules. Only the Colab lane UID can connect to `127.0.0.1:443`. The proxy checks the session token on each CONNECT request. The lane keeps direct access to the fixed addresses and uses the proxy for dynamic destinations without direct DNS access.
 
 | Setting | Value to enter |
 | --- | --- |

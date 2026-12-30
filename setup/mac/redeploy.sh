@@ -32,6 +32,8 @@ STAGE=$5
 case "$COMMIT$SOURCE_SHA256$APPROVED" in *[!0123456789abcdef]*) usage ;; esac
 [ "${#COMMIT}" -eq 40 ] && [ "${#SOURCE_SHA256}" -eq 64 ] && [ "${#APPROVED}" -eq 64 ] || usage
 case "$ARCHIVE" in /*) ;; *) usage ;; esac
+case "$STAGE" in /*) ;; *) usage ;; esac
+[ ! -L "${STAGE%/}" ] || fail "symbolic link at stage root"
 for path in "$PY" "$TRUSTED" "$BOOTSTRAP"; do
     case "$path/" in *//*|*/./*|*/../*|*[[:cntrl:]]*) usage ;; /*/*) ;; *) usage ;; esac
 done

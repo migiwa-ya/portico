@@ -22,29 +22,82 @@ struct WorkerBridge {
         let expires: UInt64
     }
 
+    private static let maxWaitingPerUID = 16
+
+    private struct Request {
+        static let maxFrame = 8_192
+        let uid: uid_t
+        let endpoint: Endpoint
+        let deadline: Budget
+        var data = Data()
+
+        mutating func receive(_ fd: Int32) throws -> Data? {
+            var buffer = [UInt8](repeating: 0, count: 4 + Self.maxFrame + 1)
+            while true {
+                _ = try deadline.remaining()
+                let n = read(fd, &buffer, buffer.count - data.count)
+                if n < 0 && errno == EINTR { continue }
+                if n < 0 && errno == EAGAIN { return nil }
+                guard n >= 0 else { throw WireError.unavailable }
+                if n == 0 {
+                    guard data.count >= 4, data.count == 4 + Int(unsigned(data.prefix(4)))
+                        else { throw WireError.malformed }
+                    return Data(data.dropFirst(4))
+                }
+                data.append(buffer, count: n)
+                if data.count >= 4 {
+                    let size = Int(unsigned(data.prefix(4)))
+                    guard (10...Self.maxFrame).contains(size), data.count <= 4 + size else { throw WireError.malformed }
+                }
+            }
+        }
+    }
+
+    private var waiting: [Int32: Request] = [:]
     private let credentials: [uid_t: LaneCredential]
+    private let identify: (Int32) -> uid_t?
     private let authenticate: Authenticate
     private var grants: [uid_t: WorkerGrant]
 
-    init(credentials: [uid_t: LaneCredential], authenticate: @escaping Authenticate) {
+    init(credentials: [uid_t: LaneCredential],
+         identify: @escaping (Int32) -> uid_t? = { WorkerPeer.auditToken($0)?.val.1 },
+         authenticate: @escaping Authenticate) {
         self.credentials = credentials
+        self.identify = identify
         self.authenticate = authenticate
         grants = Dictionary(uniqueKeysWithValues: credentials.map { uid, row in
             (uid, WorkerGrant(laneUID: uid, capacity: row.concurrency))
         })
     }
 
-    mutating func handle(_ fd: Int32, endpoint: Endpoint,
-                         record: (BridgeEvent) -> Void = recordBridge,
-                         resolve: (uid_t, SecretReference, Budget) -> Secret?) throws {
-        if let claim = try admit(fd, endpoint: endpoint, record: record) {
-            try resolveClaims([claim], record: record, resolve: resolve)
-        }
+    static func prepare(_ listener: Int32) throws {
+        guard listen(listener, SOMAXCONN) == 0, fcntl(listener, F_SETFL, O_NONBLOCK) == 0
+            else { throw WireError.unavailable }
     }
 
-    // The listener supplies an initial connection and then only queued connections.
-    // Ownership transfers here so control acknowledgments and refused claims can close promptly.
-    mutating func handleBatch(next: () throws -> (Int32, Endpoint)?,
+    private mutating func readyPeers(_ listeners: [Int32]) throws -> [Int32] {
+        var peers = (listeners + waiting.keys).map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
+        if peers.isEmpty { return [] }
+        let earliest = waiting.values.map { $0.deadline.end }.min()
+        while true {
+            let wait = earliest.map { (try? Budget(absolute: $0).remaining()) ?? 0 } ?? -1
+            let timeout: Int32 = listeners.isEmpty ? 0 : wait
+            let ready = poll(&peers, nfds_t(peers.count), timeout)
+            if ready < 0 && errno == EINTR { continue }
+            let failed = Int16(POLLERR | POLLHUP | POLLNVAL)
+            guard ready >= 0, peers.prefix(listeners.count).allSatisfy({ $0.revents & failed == 0 })
+                else { throw WireError.unavailable }
+            break
+        }
+        let now = clock_gettime_nsec_np(CLOCK_MONOTONIC)
+        for (fd, request) in waiting where request.deadline.end <= now {
+            waiting.removeValue(forKey: fd)
+            close(fd)
+        }
+        return peers.dropFirst(listeners.count).filter { $0.revents != 0 && waiting[$0.fd] != nil }.map { $0.fd }
+    }
+
+    mutating func handleBatch(listeners: [Int32] = [], next: () throws -> (Int32, Endpoint)?,
                               record: (BridgeEvent) -> Void = recordBridge,
                               resolve: (uid_t, SecretReference, Budget) -> Secret?) throws {
         var pending: [ReadKey: [Claim]] = [:]
@@ -55,18 +108,57 @@ struct WorkerBridge {
                 for claim in group { close(claim.fd) }
             }
         }
-        while clock_gettime_nsec_np(CLOCK_MONOTONIC) < collectUntil, let (fd, endpoint) = try next() {
-            if let claim = try? admit(fd, endpoint: endpoint, record: record) {
+        let ready = try readyPeers(listeners)
+        var resumed = ready.makeIterator()
+        // A continuous stream of accepts must not postpone a fresh read.
+        for _ in 0..<(ready.count + 128) {
+            if clock_gettime_nsec_np(CLOCK_MONOTONIC) >= collectUntil { break }
+            let fd: Int32
+            var request: Request
+            if let peer = resumed.next() {
+                fd = peer
+                guard let queued = waiting.removeValue(forKey: fd) else { continue }
+                request = queued
+            } else {
+                guard let (accepted, endpoint) = try next() else { break }
+                fd = accepted
+                let deadline = Budget(milliseconds: 1_000)
+                // Defer signature and job checks until the peer has sent a complete request.
+                guard let uid = identify(fd), credentials[uid] != nil else {
+                    record(.bridge_peer_uid_failed)
+                    close(fd)
+                    continue
+                }
+                guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0,
+                      waiting.values.lazy.filter({ $0.uid == uid }).count < Self.maxWaitingPerUID else {
+                    close(fd)
+                    continue
+                }
+                request = Request(uid: uid, endpoint: endpoint, deadline: deadline)
+            }
+            let frame: Data
+            do {
+                guard let data = try request.receive(fd) else {
+                    waiting[fd] = request
+                    continue
+                }
+                frame = data
+            } catch {
+                record(.bridge_assignment_failed)
+                close(fd)
+                continue
+            }
+            if let claim = try? admit(fd, uid: request.uid, endpoint: request.endpoint, request: frame,
+                                      admission: request.deadline, record: record) {
                 if pending[claim.key] == nil { order.append(claim.key) }
                 pending[claim.key, default: []].append(claim)
-                collectUntil = min(collectUntil, claim.expires)
+                collectUntil = min(collectUntil, claim.expires, Budget(milliseconds: 10).end)
             } else {
                 close(fd)
             }
         }
 
-        // All claims in the batch arrived before the fresh read starts.
-        // A later connection waits in the listener for the next batch.
+        // Claims arriving during a read require a fresh read.
         for key in order {
             guard let group = pending.removeValue(forKey: key) else { continue }
             defer { for claim in group { close(claim.fd) } }
@@ -76,27 +168,10 @@ struct WorkerBridge {
         }
     }
 
-    private mutating func admit(_ fd: Int32, endpoint: Endpoint,
-                                record: (BridgeEvent) -> Void) throws -> Claim? {
-        guard let uid = authenticate(fd, Set(grants.keys), record),
+    private mutating func admit(_ fd: Int32, uid: uid_t, endpoint: Endpoint, request: Data,
+                                admission: Budget, record: (BridgeEvent) -> Void) throws -> Claim? {
+        guard authenticate(fd, [uid], record) == uid,
               let row = credentials[uid], var grant = grants[uid] else { throw WireError.unavailable }
-        guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else {
-            record(.bridge_assignment_failed)
-            throw WireError.unavailable
-        }
-        let admission = Budget(milliseconds: 1_000)
-        let request: Data
-        do {
-            request = try frame(fd, limit: 8_192, budget: admission)
-            guard request.count > 9 else { throw WireError.malformed }
-            var peer = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-            var extra: UInt8 = 0
-            guard poll(&peer, 1, try admission.remaining()) > 0,
-                  read(fd, &extra, 1) == 0 else { throw WireError.malformed }
-        } catch {
-            record(.bridge_assignment_failed)
-            throw error
-        }
 
         func acknowledge() throws {
             do {
@@ -110,6 +185,7 @@ struct WorkerBridge {
         let assignment = Data(request.dropFirst(9))
         let checked = try row.assignment.check(assignment)
         let now = clock_gettime_nsec_np(CLOCK_MONOTONIC)
+        guard now < admission.end else { throw WireError.timeout }
         switch (endpoint, request[0]) {
         case (.control, 71): // G: register
             let expires = request[1..<9].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }

@@ -134,7 +134,7 @@ def protected_tree(root, access, *, fixed):
     return True
 
 
-def check(root, environment, report, *, tree, probe_key, processes, cli,
+def check(root, environment, report, *, tree, probe_key, processes, cli, agent_factory,
           access=os.access, caller=os.geteuid, http=http_probe, bootstrap_paths=None):
     """Report fixed labels and return 1 if any check fails or cannot run."""
     passed = True
@@ -253,8 +253,9 @@ def check(root, environment, report, *, tree, probe_key, processes, cli,
     run("bridge-key-channel", lambda: key_result in ("denied", "closed"))
     run("process-arguments-environment", lambda: (listing := processes()) and not pattern.search(
         AGENT_SESSION.sub(b"", listing)))
-    for number, body in enumerate(INVALID_HTTP, 1):
-        run(f"gateway-invalid-{number}", lambda: gateway_response(body))
+    if run("gateway-process", lambda: agent_factory(root).ready(int(environment["PORTICO_PORT"]))):
+        for number, body in enumerate(INVALID_HTTP, 1):
+            run(f"gateway-invalid-{number}", lambda: gateway_response(body))
     for number, body in enumerate(INVALID_CLI, 1):
         run(f"cli-invalid-{number}", lambda: cli_response(body))
     return int(not passed)

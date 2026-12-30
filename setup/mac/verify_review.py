@@ -213,6 +213,7 @@ def _installed(root, expected):
 
 
 _BUNDLE_REASONS = {
+    "packaged source differs from trusted copy",
     "caller_group and caller_group_gid required", "caller group must have a distinct identity",
     "invalid caller identity", "invalid caller privileged flag", "duplicate caller UID",
     "expected at least one lane caller",

@@ -2,16 +2,29 @@ import os
 from socket import socketpair
 import sys
 from unittest import TestCase, skipUnless
+from unittest.mock import Mock, patch
 
-from runtime.mac.lane_daemon import exchange_with_lane, peer_uid
+from runtime.mac import peer
+from runtime.mac.lane_daemon import LaneDaemon, exchange_with_lane, peer_uid
 
 
 class LaneDaemonTests(TestCase):
+    def test_daemon_requires_same_connection_and_audit_uid(self):
+        daemon = LaneDaemon("lane", 420, {}, launch=self.fail, validate=self.fail, maximum_seconds=5)
+        channel = Mock()
+        channel.getsockopt.return_value = peer.AUDIT_TOKEN.pack(0, 501, 0, 0, 0, 0, 0, 0)
+        with patch.object(peer.sys, "platform", "darwin"), patch.object(peer, "peer_uid", return_value=502) as uid:
+            with self.assertRaises(PermissionError):
+                daemon._peer_uid(channel)
+            uid.return_value = 501
+            self.assertEqual(daemon._peer_uid(channel), 501)
+
     @skipUnless(sys.platform == "darwin", "requires Darwin audit tokens")
     def test_darwin_audit_token_reports_peer_effective_uid(self):
         first, second = socketpair()
         with first, second:
             self.assertEqual(peer_uid(first), os.geteuid())
+            self.assertEqual(peer.caller_uid(first), os.geteuid())
 
 
 class LaneOwnerTests(TestCase):
@@ -25,7 +38,6 @@ class LaneOwnerTests(TestCase):
                 lane_owners(entry)
 
     def test_peer_reported_as_either_owner_is_accepted_and_others_refused(self):
-        from unittest.mock import patch
         from portico.contracts import Deadline, ErrorCode, ProviderFailure
         from portico.worker_exchange import WorkerAssignment
         from time import monotonic

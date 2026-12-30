@@ -11,7 +11,7 @@ Both keep shared code in `common/` and OS-specific code in `linux/` and `mac/`.
 
 ## Design rationale
 
-As the [architecture diagram](diagram/README.md) shows, the same worker retrieves the key and sends the request upstream. This keeps upstream keys out of the entrance. Explicit preset selection lets you approve the code to run and the destinations together. Fixed transformations or dedicated adapters handle upstream differences. Portico also buffers SSE and checks for proper termination and leaked keys before returning the entire response.
+As the [architecture diagram](diagram/README.md) shows, the same worker retrieves the key and sends the request upstream. This keeps upstream keys out of the entrance. Explicit preset selection lets you approve the code to run and the destinations together. Fixed transformations or dedicated adapters handle upstream differences. For chat, Portico buffers SSE and checks termination and credential reflection before returning the entire response.
 
 ## Chat port and catalog
 
@@ -40,12 +40,14 @@ The [relay entry point](../runtime/linux/egress_proxy_entry.py) uses the hook na
 
 ### Per-lane LaunchDaemon on Mac
 
-The entrance sends the assignment and normalized input to the lane’s Unix socket. The daemon checks the effective UID in the Unix socket’s audit token, registers the assignment with the bridge, and starts one child worker under the same dedicated UID. On timeout or disconnect, it closes worker IPC. It releases the UID slot after the child has exited, the lease has been revoked, and the FDs and scratch space have been reclaimed.
+The entrance sends the assignment and normalized input to the lane’s Unix socket. The daemon verifies the caller’s effective UID, registers the assignment with the bridge, and starts one child worker under the same dedicated UID. On timeout or disconnect, it closes worker IPC. It releases the UID slot after the child has exited, the lease has been revoked, and the FDs and scratch space have been reclaimed.
+
+Both key bridges poll the control and key sockets together. Each UID can have up to 16 incomplete requests across both sockets. The frame and EOF must arrive within one second of acceptance. The bridge serializes lease decisions and reads each credential once for matching claims in the current batch. Claims completed during retrieval need a fresh read. Retrieval is limited to five seconds and the earliest live claim expiry. Each reply is limited to one second and its own claim expiry.
 
 When changing lease registration, claims, revocation, expiry, or capacity on either OS, update the [shared lease specification](../tests/test_lease_contract.py). Its tests compare both bridges with the specification after every step of each five-operation sequence.
 
 [`runtime/common/`](../runtime/common/) manages UID slots, cleans up processes, process groups, scratch space, and leases, and monitors incoming connections, deadlines, and disconnects. The shared daemon and connection code take an injected function to obtain the peer UID.
-Mac supplies the audit token check from [`runtime/mac/lane_daemon.py`](../runtime/mac/lane_daemon.py).
+On Mac the [lane daemon](../runtime/mac/peer.py) requires the caller’s effective UID in the audit token to match the connection-time UID from `getpeereid`.
 Mac’s `lane_owners` also supplies the allowed peer UIDs for HTTP and CLI connections.
 Lane sockets in root-owned directories allow only `{0, lane UID}` so the check works whether `LOCAL_PEERTOKEN` identifies launchd before accept or the daemon afterward.
 The shared runtime also handles HTTP and CLI assignments and typed exchanges, worker authentication frames, and worker I/O.
@@ -86,7 +88,7 @@ See [Mac setup](../setup/mac/README.md) for installation, acceptance testing on 
 
 [`setup/linux/`](../setup/linux/) provides system units for the bridge and lane daemons, which launch workers. Each caller runs the persistent entrance as a systemd user service.
 Run each daemon and its child worker under the lane’s dedicated UID. Use a separate dedicated UID for the bridge.
-Landlock and seccomp enforce isolation inside the worker. Landlock permits TCP connections to ports 443 and 53. Per-UID nftables rules allow DNS over UDP or TCP only to approved resolver IPs, including loopback stubs, before local destination drops. The Colab relay client has no direct DNS access.
+The lane, bridge, relay and sweep units hide `/run/WSL` when present. Landlock and seccomp enforce isolation inside the worker. All x86_64 seccomp profiles deny extended attribute changes and `file_setattr`. Native syscall numbers above 469 return `ENOSYS` so libraries can use older interfaces. Landlock permits TCP connections to ports 443 and 53. Per-UID nftables rules allow DNS over UDP or TCP only to approved resolver IPs, including loopback stubs, before local destination drops. The Colab relay client has no direct DNS access.
 Portico provides commands for installation, pre-install review, and removal, along with [instructions for root](../setup/linux/README.md).
 For installation and pre-install review, use trusted sources that ordinary users cannot modify, including all parent directories.
 Run the gateway and post-install check as the entrance user. See [Linux deployment](operations.md#linux-lane-deployment) for privilege and WSL2 requirements.
@@ -138,4 +140,4 @@ The table shows two example chat lanes from the [bundled presets](../README.md#p
 
 ## Checks before release
 
-- Check for added authentication values and proxy credentials before releasing output. Limit HTTP JSON and SSE, CLI envelopes, usage events, guard diagnostics, and operational diagnostics to approved types. For tool arguments, check the concatenated raw text and JSON-decoded keys and string values. Send no part of the candidate output early. If a check fails, discard the candidate and return a fixed error.
+- Check for added authentication values and proxy credentials before releasing output. Limit HTTP JSON and SSE, CLI envelopes, usage events, guard diagnostics, and operational diagnostics to approved types. For tool arguments, check the concatenated raw text and JSON-decoded keys and string values. Check complete chat and operation results before release. For passthrough, check forwarded headers, error bodies and JSON before sending them. Scan SSE across reads, forwarding complete lines immediately and retaining a bounded overlap on long lines. A match stops the stream.

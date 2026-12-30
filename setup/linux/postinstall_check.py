@@ -17,6 +17,7 @@ if __package__ in (None, ""):
 from setup.linux.sections import registered as registered_sections
 from portico.callers import caller_seats, is_caller
 from runtime.common.lane_daemon import ADMISSION_SECONDS
+from runtime.linux.gateway_agent import GatewayAgent
 from setup.common.postinstall_check import (
     TIMEOUT, OUTPUT_LIMIT, check as _check, check_lanes, credential_pattern, http_probe,
     key_channel_result, protected_tree,
@@ -294,7 +295,7 @@ def check(root, environment, report, *, access=os.access, caller=os.geteuid,
         return protected_tree(path, access, fixed=sorted(files.union(FIXED)))
 
     # Run common checks first; the common UID gate must also guard /proc probes.
-    result = _check(root, environment, report,
+    result = _check(root, environment, report, agent_factory=GatewayAgent,
                     tree=check_tree,
                     access=access, caller=caller, http=http, cli=cli,
                     probe_key=probe_key or (lambda path: key_channel_result(path, timeout=0.75)),

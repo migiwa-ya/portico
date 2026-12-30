@@ -114,7 +114,7 @@ class SectionTests(TestCase):
         self.assertEqual(postinstall_check.check_sections(root, runtime, reports.append,
                                                          access=self.fail, registered=self.fail), 0)
         self.assertEqual(reports, ["fixture PASS"])
-        with patch.object(admin, "run") as run:
+        with patch.object(admin, "run") as run, patch.object(admin, "processes", return_value=[]):
             admin.stop_services(root, self.data, ["other.socket"], [service], [])
             self.assertEqual([c.args[2:] for c in run.call_args_list], [(service,), ("other.socket",)])
 
@@ -136,6 +136,11 @@ class SectionTests(TestCase):
                     rule = f"meta skuid {uid} {family} daddr {{ {host} }} {protocol} dport 53 accept"
                     self.assertLess(rules.index(rule), drop)
         self.assertEqual(rules.count("dport 53 accept"), 8)
+        for supplemental in (True, False):
+            intent = replace(relay, exclusive=True, supplemental=supplemental)
+            policy = nftables.render_rules([1, 2], 4, servers, [], lane_destinations=scoped, intents=[intent])
+            self.assertIn('oifname "lo" ip daddr 127.0.0.1 tcp dport 443 drop', policy)
+            self.assertEqual("meta skuid 1 ip daddr { 127.0.0.53 } udp dport 53 accept" in policy, supplemental)
         self.assertLess(rules.index("meta skuid 2 fib daddr type local drop"),
                         rules.index("meta skuid 2 tcp dport 443 accept"))
         for host in ("0.0.0.0", "::", "224.0.0.1", "ff02::1", "fe80::1%lo", "::ffff:127.0.0.1"):
@@ -208,7 +213,7 @@ class SectionTests(TestCase):
             with self.assertRaises(ValueError):
                 render(raw)
         for changes in (dict(uid=1), dict(uid=4), dict(uid=0), dict(uid=True), dict(uid=2**32),
-                        dict(client=True), dict(client=5), dict(exclusive=((1, address),)),
+                        dict(client=True), dict(client=5), dict(supplemental=1), dict(exclusive=((1, address),)),
                         dict(exclusive=((2, address),)), dict(listen=("0.0.0.0", 443)),
                         dict(listen=("127.0.0.1", 65536)), dict(resolvers=[]), dict(public_https=1),
                         dict(allow=("127.0.0.1",)), dict(allow=("10.0.0.1",)), dict(allow=("broken",)),
@@ -346,7 +351,7 @@ class SectionTests(TestCase):
         self.register(sections.LinuxSection(drain=guard, accounts=lambda config: (config,)))
         root = Path(self.data["root"])
         with (patch.object(admin, "run", side_effect=lambda *args: events.append(args[1])),
-              patch.object(Path, "iterdir", return_value=[])):
+              patch.object(admin, "processes", return_value=[])):
             admin.stop_services(root, self.data, ["sample.socket"], [], ["sample.timer"])
         self.assertEqual(events, ["enter", "disable", "stop", "exit"])
         manifest = {"settings": self.data, "files": {"systemd/sample.socket": {}}}
@@ -356,8 +361,9 @@ class SectionTests(TestCase):
               patch.object(admin, "run") as run, self.assertRaises(OSError)):
             remove()
         run.assert_not_called()
-        process = SimpleNamespace(name="42", stat=lambda: SimpleNamespace(st_uid=self.data["fixture"]["uid"]))
-        with (patch.object(Path, "iterdir", return_value=[process]), patch.object(admin, "run") as run,
+        process = (42, {self.data["fixture"]["uid"]})
+        with (patch.object(admin, "processes", return_value=[process]), patch.object(admin, "run") as run,
+              patch("setup.common.admin.time.monotonic", side_effect=[0, 5]),
               self.assertRaisesRegex(ValueError, "dedicated process still running")):
             remove()
         run.assert_called_once_with(admin.SYSTEMCTL, "stop", "sample.socket")

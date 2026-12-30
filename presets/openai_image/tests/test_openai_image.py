@@ -468,6 +468,15 @@ class ImageTests(TestCase):
             self.call()
         self.assertEqual(caught.exception.code, ErrorCode.BUDGET_LEDGER_UNAVAILABLE)
 
+    def test_unpriced_text_output_uses_image_rate(self):
+        self.deployment()
+        charges = []
+        for text in (0, 1):
+            self.upstream.usage = {**USAGE, "output_tokens_details": {"image_tokens": 50 - text, "text_tokens": text}}
+            charges.append(self.call().usage["estimated_cost_usd"])
+        self.assertEqual(charges[0], charges[1])
+        self.assertEqual(len(self.upstream.calls), 2)
+
     def test_overshoot_is_recorded_and_stops_future_days(self):
         self.deployment()
         self.upstream.usage = {**USAGE, "output_tokens": 160, "total_tokens": 164,

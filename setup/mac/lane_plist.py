@@ -4,6 +4,7 @@ from pathlib import PurePosixPath
 import plistlib
 import re
 
+from portico.wire import TCP_HOST
 from runtime.common.paths import KEY_SOCKET, lane_socket_path, valid_script
 
 from runtime.mac import ACCOUNT_NAME_PATTERN
@@ -49,7 +50,10 @@ def gateway_plist(root, label, user, port, token):
         "Label": label,
         "UserName": user,
         "ProgramArguments": [str(root / "portico-gateway")],
-        "EnvironmentVariables": {"PORTICO_PORT": str(port), "PORTICO_LOCAL_TOKEN_FILE": token},
+        "EnvironmentVariables": {"PORTICO_PORT": str(port), "PORTICO_LOCAL_TOKEN_FILE": token,
+                                 "PORTICO_GATEWAY_SOCKET": "1"},
+        "Sockets": {"Gateway": {"SockFamily": "IPv4", "SockType": "stream", "SockProtocol": "TCP",
+                                "SockNodeName": TCP_HOST, "SockServiceName": port}},
         "RunAtLoad": True,
         "KeepAlive": {"SuccessfulExit": False},
         "ThrottleInterval": 10,

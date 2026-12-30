@@ -26,6 +26,8 @@ from uuid import uuid4
 
 MIN_TIMEOUT = 0.001
 MAX_TIMEOUT = 600.0
+AUTH_LIMIT = 32
+AUTH_SECONDS = 2.0
 LINGERING_LIMIT = 8
 LINGERING_RECOVERY = 4
 DISCONNECT_CHECK_SECONDS = 0.05
@@ -199,6 +201,21 @@ def _wire_response(response, correlation=None, *, protocol="HTTP/1.1", retry_aft
     return head.encode("ascii") + response.body
 
 
+@dataclass
+class _Admission:
+    started: float
+    slot: BoundedSemaphore
+
+    def admit(self, slots):
+        if monotonic() >= self.started + AUTH_SECONDS:
+            raise TimeoutError()
+        if not slots.acquire(blocking=False):
+            return False
+        self.slot.release()
+        self.slot = slots
+        return True
+
+
 class Broker(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -210,6 +227,7 @@ class Broker(socketserver.ThreadingMixIn, socketserver.TCPServer):
         self.service = service
         self.evidence_sink = evidence_sink
         self.retiring = retiring
+        self.auth_slots = BoundedSemaphore(AUTH_LIMIT)
         self.slots = BoundedSemaphore(config.concurrent)
         # Rejected uploads and unfinished inference work have independent limits.
         self.discard_slots = BoundedSemaphore(LINGERING_LIMIT)
@@ -225,30 +243,31 @@ class Broker(socketserver.ThreadingMixIn, socketserver.TCPServer):
         return self.retiring is None or not self.retiring.is_set()
 
     def wait_for_requests(self, timeout):
-        # Call after closing the listener so only existing handlers can hold slots.
+        # Drain headers first so no handler can still move into an authenticated slot.
         deadline = monotonic() + timeout
-        acquired = 0
-        try:
-            for _ in range(self.config.concurrent):
-                if not self.slots.acquire(timeout=max(0, deadline - monotonic())):
-                    break
-                acquired += 1
-        finally:
-            for _ in range(acquired):
-                self.slots.release()
+        for slots, count in ((self.auth_slots, AUTH_LIMIT), (self.slots, self.config.concurrent)):
+            acquired = 0
+            try:
+                for _ in range(count):
+                    if not slots.acquire(timeout=max(0, deadline - monotonic())):
+                        return
+                    acquired += 1
+            finally:
+                for _ in range(acquired):
+                    slots.release()
 
     def process_request(self, request, client_address):
-        started = monotonic()
-        if not self.slots.acquire(blocking=False):
+        admission = _Admission(monotonic(), self.auth_slots)
+        if not self.auth_slots.acquire(blocking=False):
             self._reject_busy(request)
             return
         try:
-            super().process_request(request, started)
+            super().process_request(request, admission)
         except RuntimeError:
-            self.slots.release()
+            self.auth_slots.release()
             self._reject_busy(request)
         except BaseException:
-            self.slots.release()
+            self.auth_slots.release()
             raise
 
     def _reject_busy(self, request):
@@ -260,17 +279,17 @@ class Broker(socketserver.ThreadingMixIn, socketserver.TCPServer):
         finally:
             self.shutdown_request(request)
 
-    def finish_request(self, request, started):
-        return self.RequestHandlerClass(request, started, self)
+    def finish_request(self, request, admission):
+        return self.RequestHandlerClass(request, admission, self)
 
-    def process_request_thread(self, request, started):
+    def process_request_thread(self, request, admission):
         handler = None
         try:
-            handler = self.finish_request(request, started)
+            handler = self.finish_request(request, admission)
         except Exception:
-            self.handle_error(request, started)
+            self.handle_error(request, admission)
         finally:
-            self.slots.release()
+            admission.slot.release()
             if handler is None or handler.rejected_body is None:
                 self.shutdown_request(request)
             else:
@@ -411,7 +430,9 @@ class _Handler(socketserver.BaseRequestHandler):
 
     def handle(self):
         config = self.server.config
-        started = self.client_address
+        admission = self.client_address
+        started = admission.started
+        auth_deadline = started + AUTH_SECONDS
         deadline = started + config.total_timeout
         read_deadline = min(deadline, started + config.connect_timeout)
         connection = SocketIO(self.request)
@@ -433,10 +454,11 @@ class _Handler(socketserver.BaseRequestHandler):
                     nonlocal head_route
                     head_route = matching_route(buffer.partition(b"\r\n")[0])
                     if head_route is not None:
-                        return started + passthrough.REQUEST_SECONDS
+                        return min(auth_deadline, started + passthrough.REQUEST_SECONDS)
                     return legacy_deadline
 
-            start, headers = connection.head(read_deadline, route_deadline=route_deadline, peek_body=True)
+            start, headers = connection.head(min(auth_deadline, read_deadline),
+                                             route_deadline=route_deadline, peek_body=True)
             if (route := matching_route(start)) is not None:
                 self._passthrough(route, start, headers, connection, started)
                 return
@@ -444,6 +466,8 @@ class _Handler(socketserver.BaseRequestHandler):
             if length is None:
                 local_auth_rejected = True
                 response = error_response(ErrorCode.UNAUTHORIZED)
+            elif not admission.admit(self.server.slots):
+                response = error_response(ErrorCode.BUSY)
             elif length > config.body_limit:
                 response = replace(error_response(
                     ErrorCode.INVALID_REQUEST,
@@ -476,7 +500,9 @@ class _Handler(socketserver.BaseRequestHandler):
             response = error_response(head_error)
 
         try:
-            expired = monotonic() >= deadline
+            before_admission = admission.slot is self.server.auth_slots
+            send_deadline = min(deadline, auth_deadline) if before_admission else deadline
+            expired = monotonic() >= send_deadline
             if expired:
                 head_error = ErrorCode.REQUEST_TIMEOUT
                 response = error_response(head_error)
@@ -492,8 +518,8 @@ class _Handler(socketserver.BaseRequestHandler):
                 self.request.setblocking(False)
                 self.request.sendall(data)
             else:
-                connection.send(data, deadline)
-                if response.status in (413, 417) or (local_auth_rejected and response.status == 401):
+                connection.send(data, send_deadline)
+                if response.status in (413, 417) or (before_admission and response.status in (401, 503)):
                     self._discard_after_response(connection, start, headers, deadline)
             if sink:
                 record = {**evidence, "id": correlation, "http": response.status, "pid": os.getpid(),
@@ -519,6 +545,8 @@ class _Handler(socketserver.BaseRequestHandler):
         read_deadline = started + passthrough.REQUEST_SECONDS
         try:
             protocol, version, length, forwarded = passthrough.request_head(start, headers, self.server.config, contract)
+            if not self.client_address.admit(self.server.slots):
+                raise ProviderFailure(ErrorCode.BUSY)
             expect_continue = _expects_continue(start, headers)
             seconds = passthrough.TOTAL_SECONDS if not contract.models_path or version is None else passthrough.MODELS_SECONDS
             deadline = Deadline(monotonic() + seconds)
@@ -587,7 +615,8 @@ class _Handler(socketserver.BaseRequestHandler):
 
 
 def main(argv=None, *, service_factory, config_factory=Config.from_env, on_ready=None,
-         evidence_sink=None, retiring=None, ready_prefix=READY_PREFIX, retirement_timeout=30):
+         evidence_sink=None, retiring=None, ready_prefix=READY_PREFIX, retirement_timeout=30,
+         listener_factory=None):
     args = sys.argv[1:] if argv is None else argv
     if args:
         print(ErrorCode.INVALID_REQUEST.value, file=sys.stderr)
@@ -602,7 +631,12 @@ def main(argv=None, *, service_factory, config_factory=Config.from_env, on_ready
         options = {"evidence_sink": evidence_sink} if evidence_sink is not None else {}
         if retiring is not None:
             options["retiring"] = retiring
+        if listener_factory is not None:
+            options["bind_and_activate"] = False
         with Broker(config, service, **options) as broker:
+            if listener_factory is not None:
+                broker.socket.close()
+                broker.socket = listener_factory(config.address)
             prefix = ready_prefix(config) if callable(ready_prefix) else ready_prefix
             sys.stderr.write(prefix + config.authority + "\n")
             sys.stderr.flush()

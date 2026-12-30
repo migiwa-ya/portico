@@ -1,6 +1,7 @@
 """Wire Mac peer verification and launchd socket ownership into the gateway."""
 
 from functools import partial
+import socket
 import sys
 
 from runtime.common.lane_gateway import build_lane_service as _build, gateway as _gateway
@@ -20,8 +21,27 @@ def build_lane_service(config, snapshot, paths, owners=None, *, concurrency=None
     return _build(config, snapshot, paths, owners, exchange=_exchange, concurrency=concurrency)
 
 
+def gateway_listener(address):
+    from .lane_entry import _listener
+
+    channel = _listener(b"Gateway")
+    try:
+        channel.set_inheritable(False)
+        if (channel.family != socket.AF_INET or channel.type != socket.SOCK_STREAM
+                or channel.getsockname() != address):
+            raise OSError("invalid gateway listener")
+        # Darwin cannot report SO_PROTOCOL or SO_ACCEPTCONN. Require a TCP-specific option.
+        # accept fails if the socket is not listening.
+        channel.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
+        return channel
+    except BaseException:
+        channel.close()
+        raise
+
+
 def gateway(base):
     if sys.platform != "darwin" or sys.version_info < (3, 13):
         return 2
     return _gateway(base, socket_path=lane_socket_path, build_service=build_lane_service,
-                    lane_owners=lane_owners, observe=partial(record, Component.GATEWAY))
+                    lane_owners=lane_owners, listener_factory=gateway_listener,
+                    observe=partial(record, Component.GATEWAY))

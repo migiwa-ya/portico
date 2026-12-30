@@ -5,6 +5,8 @@
 <dict>
 	<key>EnvironmentVariables</key>
 	<dict>
+		<key>PORTICO_GATEWAY_SOCKET</key>
+		<string>1</string>
 		<key>PORTICO_LOCAL_TOKEN_FILE</key>
 		<string>/Users/default/.config/portico/local-token</string>
 		<key>PORTICO_PORT</key>
@@ -23,6 +25,22 @@
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
+	<key>Sockets</key>
+	<dict>
+		<key>Gateway</key>
+		<dict>
+			<key>SockFamily</key>
+			<string>IPv4</string>
+			<key>SockNodeName</key>
+			<string>127.0.0.1</string>
+			<key>SockProtocol</key>
+			<string>TCP</string>
+			<key>SockServiceName</key>
+			<integer>18081</integer>
+			<key>SockType</key>
+			<string>stream</string>
+		</dict>
+	</dict>
 	<key>StandardErrorPath</key>
 	<string>/Users/default/Library/Logs/portico-gateway.log</string>
 	<key>StandardOutPath</key>
@@ -992,6 +1010,7 @@ run_path(str(root / "python/runtime/mac/gateway.py"), run_name="__main__")
 (deny file-write*)
 (allow file-write* (subpath (param "WORKER_SCRATCH")))
 (deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny file-write-flags)
 (deny network*)
 (allow network-outbound
     (remote tcp "*:443")
@@ -1006,6 +1025,7 @@ run_path(str(root / "python/runtime/mac/gateway.py"), run_name="__main__")
 (deny file-write*)
 (allow file-write* (subpath (param "WORKER_SCRATCH")))
 (deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny file-write-flags)
 (deny network*)
 (allow network-outbound
     (remote tcp "*:443")
@@ -1020,6 +1040,7 @@ run_path(str(root / "python/runtime/mac/gateway.py"), run_name="__main__")
 (deny file-write*)
 (allow file-write* (subpath (param "WORKER_SCRATCH")))
 (deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny file-write-flags)
 (deny network*)
 (allow network-outbound
     (remote tcp "*:443")
@@ -1034,6 +1055,7 @@ run_path(str(root / "python/runtime/mac/gateway.py"), run_name="__main__")
 (deny file-write*)
 (allow file-write* (subpath (param "WORKER_SCRATCH")))
 (deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny file-write-flags)
 (deny network*)
 (allow network-outbound
     (remote tcp "*:443")
@@ -1048,6 +1070,7 @@ run_path(str(root / "python/runtime/mac/gateway.py"), run_name="__main__")
 (deny file-write*)
 (allow file-write* (subpath (param "WORKER_SCRATCH")))
 (deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny file-write-flags)
 (deny network*)
 (allow network-outbound
     (remote tcp "*:443")
@@ -1062,6 +1085,7 @@ run_path(str(root / "python/runtime/mac/gateway.py"), run_name="__main__")
 (deny file-write*)
 (allow file-write* (subpath (param "WORKER_SCRATCH")))
 (deny file-read* file-write* (subpath (param "SESSION_STATE")))
+(deny file-write-flags)
 (deny network*)
 (allow network-outbound
     (remote tcp "*:443")

@@ -1,3 +1,4 @@
+from base64 import b64encode
 from dataclasses import replace
 from email.message import Message
 from http.client import IncompleteRead
@@ -23,7 +24,7 @@ from tests.http_support import WireTransport, SyntheticAuth
 from presets.openai_compatible.codec import GO_ROUTE
 from presets.openai_compatible.codec import GoOptions
 from lanes.api import http_transport, worker_http
-from portico.contracts import ErrorCode, PreparedCall, ProviderFailure
+from portico.contracts import ErrorCode, PreparedCall, ProviderFailure, ProviderResult, Usage
 from presets.openai_compatible.codec import GO_URL, GoAdapter, decode_go_json, seal_go_request
 
 
@@ -221,6 +222,12 @@ class WorkerHttpTests(unittest.TestCase):
             http_transport._tls_context()
         self.assertEqual(calls, [{"cafile": http_transport.MACOS_ROOTS}])
 
+    def test_chat_rejects_encoded_bearer_with_only_the_key_known(self):
+        secret = TEST_AUTHORIZATION.split()[1]
+        reply = b64encode(TEST_AUTHORIZATION.encode()).decode()
+        result = ProviderResult(reply, "stop", 0, Usage())
+        self.assert_failure(ErrorCode.UPSTREAM_FAILURE, lambda: worker_http.checked_result(result, (secret,)))
+
     def test_rejects_credential_reflected_in_json_usage_or_assembled_sse(self):
         token = TEST_AUTHORIZATION.split()[1]
         transport = Mock()
@@ -228,6 +235,7 @@ class WorkerHttpTests(unittest.TestCase):
         adapter = GoAdapter(auth, response_limit_bytes=4096)
         cases = (
             (self.prepared, response(reply=token)),
+            (self.prepared, response(reply=b64encode(b"x" + TEST_AUTHORIZATION.encode()).decode())),
             (self.prepared, response(usage={"opencode": {"extra": token}})),
             (replace(self.prepared, options=GoOptions("session", stream=True)), sse(
                 {"choices": [{"delta": {"content": token[:5]}}]},

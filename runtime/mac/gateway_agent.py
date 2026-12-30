@@ -136,7 +136,10 @@ class GatewayAgent:
         return plistlib.dumps({
             "Label": self.label,
             "ProgramArguments": [str(self.root / "portico-gateway")],
-            "EnvironmentVariables": {"PORTICO_PORT": str(port), "PORTICO_LOCAL_TOKEN_FILE": str(self.token)},
+            "EnvironmentVariables": {"PORTICO_PORT": str(port), "PORTICO_LOCAL_TOKEN_FILE": str(self.token),
+                                     "PORTICO_GATEWAY_SOCKET": "1"},
+            "Sockets": {"Gateway": {"SockFamily": "IPv4", "SockType": "stream", "SockProtocol": "TCP",
+                                    "SockNodeName": TCP_HOST, "SockServiceName": port}},
             "RunAtLoad": True,
             "KeepAlive": {"SuccessfulExit": False},
             "ThrottleInterval": 10,
@@ -176,6 +179,7 @@ class GatewayAgent:
             raise AgentError("gateway is managed by the deployment")
         port = port_number(port)
         data = self._plist_data(port)
+        current = None
         try:
             info = self.plist.lstat()
         except FileNotFoundError:
@@ -191,6 +195,9 @@ class GatewayAgent:
         self.ensure_token()
         self.plist.parent.mkdir(parents=True, exist_ok=True)
         self.log.parent.mkdir(parents=True, exist_ok=True)
+        if loaded and current == data:
+            self._require_control("kickstart", "-k", self.service)
+            return
         if loaded:
             self._require_control("bootout", self.service)
         write_atomic(self.plist, data)
@@ -207,13 +214,23 @@ class GatewayAgent:
 
     def status(self):
         if self.daemon is not None:
-            return self.control("print", self.service), self.probe(port_number(self.daemon["port"]))
-        loaded = self._loaded()
-        try:
-            port = self._configured_port()
-        except FileNotFoundError:
-            port = TCP_PORT
-        return loaded, self.probe(port)
+            loaded = self.control("print", self.service)
+            port = port_number(self.daemon["port"])
+        else:
+            loaded = self._loaded()
+            try:
+                port = self._configured_port()
+            except FileNotFoundError:
+                port = TCP_PORT
+        return loaded, loaded and service_pid(self.service) is not None, self.probe(port)
+
+    def ready(self, port):
+        if self.daemon is not None:
+            if port != port_number(self.daemon["port"]):
+                return False
+        elif self.plist.read_bytes() != self._plist_data(port):
+            return False
+        return service_pid(self.service) is not None
 
     def rotate_token(self):
         if self.daemon is not None:
@@ -264,8 +281,9 @@ def main():
         elif args.command == "rotate-token":
             agent.rotate_token()
         else:
-            loaded, bound = agent.status()
+            loaded, running, bound = agent.status()
             print("LaunchDaemon" if agent.daemon is not None else "LaunchAgent", "loaded" if loaded else "unloaded")
+            print("Gateway process", "running" if running else "stopped")
             print("Loopback port", "listening" if bound else "not listening")
     except AgentError as error:
         parser.exit(1, f"{error}\n")

@@ -65,8 +65,9 @@ class DiagnosticsTests(TestCase):
 
         with TemporaryDirectory() as scratch:
             process = WorkerProcess(scratch, spawn, lambda _: None)
-            daemon = LaneDaemon("gemini-api", 420, {"501": {"seats": ["seat"]}}, launch=process.launch,
-                                validate=lambda _: None, maximum_seconds=6)
+            with patch("runtime.mac.lane_daemon.caller_uid", return_value=501):
+                daemon = LaneDaemon("gemini-api", 420, {"501": {"seats": ["seat"]}}, launch=process.launch,
+                                    validate=lambda _: None, maximum_seconds=6)
             for uid in (502, 501):
                 assignment, deadline = self.job()
                 # The local refusal never needs a daemon on the other end.

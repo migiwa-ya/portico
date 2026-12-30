@@ -16,6 +16,13 @@ from . import test_lane_deployment
 
 
 class InstallReviewTests(TestCase):
+    def test_stage_signature_check(self):
+        with patch.object(install, "run") as run, patch.object(install.sections, "preflight") as tools:
+            install.check_stage({}, Path("/private/stage"))
+            tools.assert_called_once_with({})
+            run.assert_called_once_with("/usr/bin/codesign", "--verify", "--strict",
+                                        "/private/stage/release/worker-bridge")
+
     def test_job_reinstall_requires_free_uid_and_gid(self):
         name = "_portico_sample_job"
         with patch.object(admin.pwd, "getpwnam", side_effect=KeyError), \
@@ -182,6 +189,25 @@ finally:
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 verify_review.bundle(stage, sha)
 
+    def test_approved_bundle_requires_matching_source_bytes(self):
+        base = Path(self.enterContext(TemporaryDirectory()))
+        binary = base / "bridge"
+        binary.write_bytes(b"bridge")
+        stage = base / "stage"
+        verify_review.build(self.settings(), binary, stage)
+        name = "release/python/runtime/mac/gateway.py"
+        code = stage / name
+        code.chmod(0o644)
+        code.write_bytes(b"other source")
+        code.chmod(0o444)
+        review = stage / "review.json"
+        manifest = json.loads(review.read_bytes())
+        manifest["files"][name]["sha256"] = verify_review.digest(code.read_bytes())
+        review.chmod(0o600)
+        review.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "source"):
+            verify_review.bundle(stage, verify_review.digest(review.read_bytes()))
+
     def test_python_failure_precedes_deployment_mutation(self):
         settings = self.settings()
         raw = b"manifest"
@@ -305,7 +331,7 @@ finally:
                 install, JOBS=stage, root_required=lambda: None, protected=lambda path: None,
                 verify=lambda *args, **kwargs: None, validate_destination=lambda settings: root,
                 bundle=lambda *args: (manifest, files), bootstrap_files=lambda *args: {},
-                create_account=lambda *args: None, installed=lambda *args: None,
+                create_account=lambda *args: None, installed=lambda *args: None, stop_processes=lambda _: None,
             ), patch.object(install, "check_accounts_available") as check, \
                     patch.object(install.os, "chown"), patch.object(install.os, "fchown"), \
                     patch.object(admin, "run") as dscl, patch.object(install, "run") as run:
@@ -348,13 +374,15 @@ finally:
                 with self.assertRaisesRegex(ValueError, "installed account identity mismatch"):
                     verify_review.installed(root, approved)
             with patch.object(uninstall, "JOBS", stage), patch.object(uninstall, "run") as run, \
-                    patch.object(admin, "run") as cache:
+                    patch.object(admin, "run") as cache, patch.object(uninstall, "stop_processes") as stop, \
+                    patch.object(uninstall, "clear_release_flags"):
                 targets, remove = uninstall._plan(root, manifest)
                 self.assertIn("group portico_callers", targets)
                 run.assert_not_called()
                 remove()
                 self.assertEqual([c.args[-1] for c in run.call_args_list if c.args[1] == "bootout"],
                                  [str(stage / job) for job in reversed(jobs)])
+                stop.assert_called_once_with(settings)
                 run.assert_called_with(admin.DSCL, ".", "-delete", group)
                 self.assertEqual(cache.call_args_list, flush)
 

@@ -84,6 +84,7 @@ def _service(root, user, interpreter, entry, args, *, scratch=None, socket_group
              (" " + " ".join(args) if args else "")),
             ("WorkingDirectory", root), ("UMask", "0077"),
             ("NoNewPrivileges", "yes"), ("ProtectSystem", "strict"), ("ProtectHome", "yes"),
+            ("InaccessiblePaths", "-/run/WSL"),
             ("PrivateTmp", "yes"), ("PrivateDevices", "yes"), ("ProtectKernelTunables", "yes"),
             ("ProtectKernelModules", "yes"), ("ProtectKernelLogs", "yes"), ("ProtectControlGroups", "yes"),
             ("RestrictSUIDSGID", "yes"), ("RestrictRealtime", "yes"), ("RestrictNamespaces", "yes"),
@@ -123,7 +124,7 @@ def render_units(root, label, accounts, *, socket_gid, bridge_user, python,
     bridge_sockets = (label + "-control.socket", label + "-key.socket")
     for filename, relative, name in zip(bridge_sockets, ("run/worker-control.sock", "run/keys/worker-key.sock"),
                                         ("WorkerControl", "WorkerKey")):
-        units[filename] = _socket(root / relative, bridge_group, bridge_service, name)
+        units[filename] = _socket(root / relative, bridge_group, bridge_service, name, options=(("Backlog", 4096),))
     credentials = [(Path(relative).name, root / relative) for relative in sorted(sources.inputs)]
     units[bridge_service] = _service(root, bridge_user, interpreter, "runtime/linux/bridge_entry.py", (),
                                      sockets=bridge_sockets, credentials=credentials,

@@ -88,7 +88,7 @@ def network(config, runtime):
     from setup.linux.nftables import RelayIntent
 
     return (RelayIntent(config["uid"], config["resolvers"], runtime[LANE]["uid"], LISTEN,
-                        public_https=True),)
+                        exclusive=True, public_https=True),)
 
 
 def egress_unit_names(label):

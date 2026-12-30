@@ -1,10 +1,11 @@
 """Reviewed directory layout and retained state for Mac session lanes."""
 
+import ctypes
 import os
-import shutil
 import stat
 
 from lanes.hooks import for_lane
+from setup.common.uninstall import remove_release
 
 from .admin import accounts, protected, run
 
@@ -116,14 +117,53 @@ def check_retained_state(root, settings=None):
                 raise ValueError(f"retained {name} identity conflict")
 
 
-def remove_release(root):
-    if not os.path.lexists(root / STATE):
-        shutil.rmtree(root)
-        return
-    for path in root.iterdir():
-        if path.name == STATE:
-            continue
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
+def clear_release_flags(root):
+    mask = stat.UF_IMMUTABLE | stat.UF_APPEND
+    change = ctypes.CDLL(None, use_errno=True).fchflags
+    change.argtypes = (ctypes.c_int, ctypes.c_uint)
+    change.restype = ctypes.c_int
+    links = {}
+
+    def visit(fd, top=False):
+        info = os.fstat(fd)
+        if info.st_flags & mask:
+            # Clear a shared inode only after locating every link in the release.
+            if not stat.S_ISDIR(info.st_mode) and info.st_nlink > 1:
+                key = (info.st_dev, info.st_ino)
+                links[key] = links.get(key, 0) + 1
+                if links[key] < info.st_nlink:
+                    return
+                del links[key]
+            if change(fd, info.st_flags & ~mask):
+                error = ctypes.get_errno()
+                raise OSError(error, os.strerror(error))
+        if not stat.S_ISDIR(info.st_mode):
+            return
+        with os.scandir(fd) as children:
+            for entry in children:
+                if top and entry.name == STATE:
+                    continue
+                before = entry.stat(follow_symlinks=False)
+                flags = os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
+                if stat.S_ISDIR(before.st_mode):
+                    flags |= os.O_DIRECTORY
+                elif not before.st_flags & mask:
+                    continue
+                elif stat.S_ISLNK(before.st_mode):
+                    # Darwin opens the link itself only without O_NOFOLLOW.
+                    flags = os.O_SYMLINK | os.O_NONBLOCK
+                child = os.open(entry.name, flags, dir_fd=fd)
+                try:
+                    if not os.path.samestat(before, os.fstat(child)):
+                        raise ValueError("deployment entry changed during removal")
+                    visit(child)
+                finally:
+                    os.close(child)
+
+    fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        visit(fd, top=True)
+        if links:
+            raise ValueError("flagged file linked outside the release")
+    finally:
+        os.close(fd)

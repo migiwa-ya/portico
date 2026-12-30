@@ -42,7 +42,7 @@ def network(config, runtime):
     from setup.linux.nftables import RelayIntent
 
     return (RelayIntent(config["uid"], config["resolvers"], runtime[LANE]["uid"], GITHUB_LOG_PROXY,
-                        exclusive=True, public_https=True),)
+                        exclusive=True, supplemental=True, public_https=True),)
 
 
 def names(label):

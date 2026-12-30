@@ -1,9 +1,9 @@
-"""Serial two-socket bridge: G/R control, K one-shot credential frame."""
+"""Two-socket bridge: G/R control, K one-shot credential frame."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import json
 import re
-from select import select
+from selectors import EVENT_READ, PollSelector
 import socket
 from struct import pack, unpack
 from time import monotonic
@@ -26,6 +26,8 @@ SIGNED_FORMATS = ("google-service-account", "asc-jwt")
 
 CONTROL_SOCKET = "run/worker-control.sock"
 KEY_SOCKET = "run/keys/worker-key.sock"
+MAX_WAITING_PER_UID = 16
+MAX_FRAME = 8192
 
 
 def worker_rules(rules):
@@ -159,34 +161,52 @@ def assignment_bytes(assignment):
     return json.dumps(asdict(assignment), sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
-def _exact(channel, count, expires):
-    data = bytearray()
-    while len(data) < count:
-        remaining = expires - monotonic()
-        if remaining <= 0:
-            raise TimeoutError()
-        channel.settimeout(remaining)
-        chunk = channel.recv(count - len(data))
-        if not chunk:
-            raise EOFError()
-        data.extend(chunk)
-    return bytes(data)
+@dataclass
+class _Request:
+    uid: int
+    endpoint: str
+    deadline: float
+    data: bytearray = field(default_factory=bytearray)
+
+    def read(self, channel, *, blocking):
+        while True:
+            remaining = self.deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError()
+            if blocking:
+                channel.settimeout(remaining)
+            chunk = channel.recv(4 + MAX_FRAME + 1 - len(self.data))
+            if not chunk:
+                if len(self.data) < 4 or len(self.data) != 4 + unpack("!I", self.data[:4])[0]:
+                    raise EOFError()
+                return self.data[4:]
+            self.data.extend(chunk)
+            if len(self.data) >= 4:
+                size, = unpack("!I", self.data[:4])
+                if not 10 <= size <= MAX_FRAME or len(self.data) > 4 + size:
+                    raise ValueError("invalid bridge frame")
 
 
-def _read_eof(channel, expires):
-    remaining = expires - monotonic()
-    if remaining <= 0:
-        raise TimeoutError()
-    channel.settimeout(remaining)
-    if channel.recv(1):
-        raise ValueError("extra bridge data")
+def expiry_ns(expires):
+    if type(expires) not in (int, float) or not 0 <= expires < 2**64 / 1_000_000_000:
+        raise ValueError("invalid bridge expiry")
+    return int(expires * 1_000_000_000)
+
+
+def _assignment(frame):
+    values = read_json(frame[9:])
+    if not isinstance(values, dict):
+        raise ValueError("invalid bridge assignment")
+    if unpack("!Q", frame[1:9])[0] != expiry_ns(values.get("expires_at")):
+        raise ValueError("inconsistent bridge expiry")
+    return WorkerAssignment(**values)
 
 
 def send_request(channel, operation, assignment, seconds):
     if operation not in {b"G", b"R", b"K"} or seconds <= 0:
         raise ValueError("invalid bridge request")
     record = assignment_bytes(assignment)
-    frame = operation + pack("!Q", max(0, int(assignment.expires_at * 1_000_000_000))) + record
+    frame = operation + pack("!Q", expiry_ns(assignment.expires_at)) + record
     channel.settimeout(seconds)
     channel.sendall(pack("!I", len(frame)) + frame)
     channel.shutdown(socket.SHUT_WR)
@@ -220,7 +240,7 @@ class Claim:
     expires: float
 
 
-_REQUEST_ERRORS = (OSError, EOFError, ValueError, TypeError, KeyError, RecursionError)
+_REQUEST_ERRORS = (OSError, EOFError, ValueError, TypeError, KeyError, RecursionError, OverflowError)
 
 
 class Bridge:
@@ -317,35 +337,37 @@ class Bridge:
         value = value.encode("utf-8")
         return pack("!I", len(value)) + value
 
-    def _receive(self, channel, endpoint):
-        stage = "bridge_peer_failed"
-        lane = None
+    def _start(self, channel, endpoint):
+        deadline = monotonic() + 1
         try:
             uid = self.peer.authenticate(channel)
-            row = self.rows.get(uid)
-            if row is not None:
-                lane = row["lane"]
-            record("bridge_peer_verified", lane=lane)
-            stage = "bridge_request_failed"
-            expires = monotonic() + 1
-            size, = unpack("!I", _exact(channel, 4, expires))
-            if not 10 <= size <= 8192:
-                raise ValueError("invalid bridge frame")
-            frame = _exact(channel, size, expires)
-            _read_eof(channel, expires)
-            assignment = WorkerAssignment(**read_json(frame[9:]))
-            if unpack("!Q", frame[1:9])[0] != int(assignment.expires_at * 1_000_000_000):
-                raise ValueError("inconsistent bridge expiry")
-            stage = None
-            result = self._admit(uid, endpoint, frame[:1], assignment)
-            if isinstance(result, Claim):
-                return result
-            self._send(channel, result, lane)
+            record("bridge_peer_verified", lane=self.rows[uid]["lane"])
+            return _Request(uid, endpoint, deadline)
         except PeerRejected as error:
             record("bridge_peer_failed", code=error.code, error=error)
         except _REQUEST_ERRORS as error:
-            if stage is not None:
-                record(stage, lane=lane, error=error)
+            record("bridge_peer_failed", error=error)
+        return None
+
+    def _receive(self, channel, request, *, blocking=False):
+        lane = self.rows[request.uid]["lane"]
+        try:
+            frame = request.read(channel, blocking=blocking)
+            assignment = _assignment(frame)
+            if monotonic() >= request.deadline:
+                raise TimeoutError()
+        except BlockingIOError:
+            return request
+        except _REQUEST_ERRORS as error:
+            record("bridge_request_failed", lane=lane, error=error)
+            return None
+        try:
+            result = self._admit(request.uid, request.endpoint, bytes(frame[:1]), assignment)
+        except _REQUEST_ERRORS:
+            return None
+        if isinstance(result, Claim):
+            return result
+        self._send(channel, result, lane)
         return None
 
     def _send(self, channel, result, lane, claim=None):
@@ -364,8 +386,11 @@ class Bridge:
 
     def handle(self, channel, endpoint):
         with channel:
-            claim = self._receive(channel, endpoint)
-            if claim is not None:
+            request = self._start(channel, endpoint)
+            if request is None:
+                return
+            claim = self._receive(channel, request, blocking=True)
+            if isinstance(claim, Claim):
                 self._reply_to_claims([(channel, claim)])
 
     def _reply_to_claims(self, group):
@@ -382,45 +407,78 @@ class Bridge:
         for channel, claim in live:
             self._send(channel, frame, lane, claim)
 
-    def serve(self, control_listener, key_listener):
-        listeners = [control_listener, key_listener]
-        for listener in listeners:
-            listener.setblocking(False)
-        while True:
-            ready, _, _ = select(listeners, [], [])
-            pending = {}
-            collect_until = float("inf")
+    def _read_ready(self, selector, waiting, key):
+        if key.data is None:
+            channel = key.fileobj
+            request = waiting[channel]
+        else:
             try:
-                while ready and monotonic() < collect_until:
-                    for listener in ready:
-                        if monotonic() >= collect_until:
-                            break
-                        try:
-                            channel, _ = listener.accept()
-                        except BlockingIOError:
-                            continue
-                        endpoint = "control" if listener is control_listener else "key"
-                        claim = None
-                        try:
-                            claim = self._receive(channel, endpoint)
-                            if claim is not None:
-                                pending.setdefault((claim.uid, claim.item), []).append((channel, claim))
-                                collect_until = min(collect_until, claim.expires)
-                        finally:
-                            if claim is None:
-                                channel.close()
-                    ready, _, _ = select(listeners, [], [], 0)
+                channel, _ = key.fileobj.accept()
+            except (BlockingIOError, ConnectionAbortedError):
+                return None
+            channel.setblocking(False)
+            request = self._start(channel, key.data)
+            if request is None or sum(r.uid == request.uid for r in waiting.values()) >= MAX_WAITING_PER_UID:
+                channel.close()
+                return None
 
-                # Every claim in the batch arrived before its fresh credential read starts.
-                # Connections arriving during resolution stay queued for the next batch.
-                while pending:
-                    group = pending.pop(next(iter(pending)))
-                    try:
-                        self._reply_to_claims(group)
-                    finally:
-                        for channel, _ in group:
+        result = self._receive(channel, request)
+        if isinstance(result, _Request):
+            if channel not in waiting:
+                waiting[channel] = request
+                selector.register(channel, EVENT_READ)
+            return None
+        if channel in waiting:
+            selector.unregister(channel)
+            del waiting[channel]
+        if isinstance(result, Claim):
+            return channel, result
+        channel.close()
+        return None
+
+    def serve(self, control_listener, key_listener):
+        waiting = {}
+        pending = {}
+        with PollSelector() as selector:
+            for listener, endpoint in ((control_listener, "control"), (key_listener, "key")):
+                listener.setblocking(False)
+                selector.register(listener, EVENT_READ, endpoint)
+            try:
+                while True:
+                    now = monotonic()
+                    for channel, request in list(waiting.items()):
+                        if now >= request.deadline:
+                            selector.unregister(channel)
+                            del waiting[channel]
                             channel.close()
+                    timeout = min((r.deadline - now for r in waiting.values()), default=None)
+                    ready = selector.select(timeout)
+                    # Bound collection even if a listener stays continuously readable.
+                    until = monotonic() + 0.01
+                    for _ in range(64):
+                        for key, _ in ready:
+                            result = self._read_ready(selector, waiting, key)
+                            if result is not None:
+                                channel, claim = result
+                                pending.setdefault((claim.uid, claim.item), []).append(result)
+                                until = min(until, claim.expires)
+                            if monotonic() >= until:
+                                break
+                        if not ready or monotonic() >= until:
+                            break
+                        ready = selector.select(0)
+
+                    # Claims arriving during a read require a fresh read.
+                    while pending:
+                        group = pending.pop(next(iter(pending)))
+                        try:
+                            self._reply_to_claims(group)
+                        finally:
+                            for channel, _ in group:
+                                channel.close()
             finally:
+                for channel in waiting:
+                    channel.close()
                 for group in pending.values():
                     for channel, _ in group:
                         channel.close()

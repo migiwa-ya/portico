@@ -1,17 +1,56 @@
 import contextlib
 import io
+import os
 import socket
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from lanes.presets import using
 from portico import broker
 from runtime.common import lane_gateway
 
 
 class GatewayRetirementTests(unittest.TestCase):
+    def test_managed_gateway_requires_activation_and_direct_start_binds(self):
+        with TemporaryDirectory() as directory, using({}), patch.dict(os.environ, {}, clear=True):
+            base = Path(directory)
+            (base / "lane-runtime.json").write_text("{}")
+            activate = Mock(side_effect=OSError)
+            os.environ["PORTICO_LOCAL_TOKEN"] = "fixture-token-1234"
+
+            def start():
+                return lane_gateway.gateway(base, socket_path=self.fail, build_service=Mock(),
+                                            lane_owners=self.fail, listener_factory=activate)
+
+            with patch.object(broker.Broker, "server_bind", side_effect=OSError) as bind, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                os.environ["PORTICO_GATEWAY_SOCKET"] = "1"
+                self.assertEqual(start(), 1)
+                activate.assert_called_once_with(("127.0.0.1", 18765))
+                bind.assert_not_called()
+                del os.environ["PORTICO_GATEWAY_SOCKET"]
+                self.assertEqual(start(), 1)
+                bind.assert_called_once()
+                activate.assert_called_once()
+
+    def test_activated_gateway_closes_only_its_copy_on_retirement(self):
+        config = broker.Config("fixture-token-1234", port=18888)
+        manager, peer = socket.socketpair()
+        with manager, peer, contextlib.redirect_stderr(io.StringIO()):
+            inherited = manager.dup()
+            activate = Mock(return_value=inherited)
+            retiring = Event()
+            result = broker.main(argv=[], service_factory=lambda _: object(), config_factory=lambda _: config,
+                                 listener_factory=activate, retiring=retiring, on_ready=retiring.set)
+            self.assertEqual(result, 75)
+            activate.assert_called_once_with(config.address)
+            self.assertEqual(inherited.fileno(), -1)
+            peer.sendall(b"queued")
+            self.assertEqual(manager.recv(6), b"queued")
+
     def test_watcher_ignores_missing_and_unchanged_review(self):
         with TemporaryDirectory() as directory:
             review = Path(directory) / "review.json"

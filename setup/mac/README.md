@@ -230,9 +230,11 @@ PORTICO_PORT=18765
 
 The LaunchAgent and the deployment-managed LaunchDaemon start `"$PORTICO_ROOT/portico-gateway"` without arguments. If an existing file differs from what the current deployment settings generate, it stays untouched. Check the differences, deployment path, and pinned Python. Deployment updates the LaunchDaemon, so users must not register it.
 
-`install` defaults to port 18765. Running it again replaces the registration only after validating any existing plist. It creates `~/.config/portico/local-token` if missing and preserves any existing value. Store the token in a regular file owned by the entrance UID with mode 0600 or 0400. The home filesystem must support hard links for creation and atomic replacement for rotation, with a 0700 token directory. Use Bearer token format with at least 32 characters. The reader strips only leading and trailing newlines. Startup fails if a process specifies a file and also sets `PORTICO_LOCAL_TOKEN`.
+`install` defaults to port 18765. Reinstallation validates the existing plist and restarts the job in place when the port is unchanged. It creates `~/.config/portico/local-token` if missing and preserves any existing value. Store the token in a regular file owned by the entrance UID with mode 0600 or 0400. The home filesystem must support hard links for creation and atomic replacement for rotation, with a 0700 token directory. Use Bearer token format with at least 32 characters. The reader strips only leading and trailing newlines. Startup fails if a process specifies a file and also sets `PORTICO_LOCAL_TOKEN`.
 
-`status` shows launchd registration and whether the loopback TCP port accepts connections. Test connectivity including HTTP authentication in [Post-install acceptance](#post-install-acceptance). At startup and after abnormal exits, launchd starts the gateway. Logs go to `~/Library/Logs/portico-gateway.log`. The gateway stops when the GUI session ends and starts again at the next login.
+launchd holds the LaunchAgent’s loopback listener through process restarts and passes it to the gateway. Before GUI login and while the job is unloaded, the port is free. If another process used the port during that time, restore the job and rotate the token before reconnecting clients.
+
+Check `status` for `LaunchAgent loaded`, `Gateway process running` and `Loopback port listening`. Test connectivity including HTTP authentication in [Post-install acceptance](#post-install-acceptance). At startup and after abnormal exits, launchd starts the gateway. Logs go to `~/Library/Logs/portico-gateway.log`. The gateway stops when the GUI session ends and starts again at the next login.
 
 The deployment template sets a 60-second chat timeout. `limits.image_limit` is 4194304 bytes (4 MiB) per decoded image. The deployed gateway uses the smallest of the broker image limit and each chat seat's limit. To find the effective timeout, use `portico.list` in `"$PORTICO_ROOT/portico"` to identify each `lane` with `shape: chat` and `state: enabled`. Take the smallest `maximum_seconds` for those lanes in `$PORTICO_ROOT/lane-runtime.json`. The generated LaunchAgent sets environment variables for the port and token file path. To check overrides in the entrance user's GUI session, inspect the service environment with `launchctl print "gui/$(id -u)/<label>.gateway"` and the inherited setting with `launchctl getenv PORTICO_TOTAL_TIMEOUT`. If the entrance received a value at startup, the smaller of that and the deployed value applies.
 
@@ -267,7 +269,7 @@ sleep 10
 "$PYTHON_BIN" -I -B "$AGENT" status
 ```
 
-`token` creates the file under the user's home specified in the deployment settings and preserves any existing value. The gateway reads the token once at startup and exits with code 2 if the file is missing. Since launchd retries, check for `LaunchDaemon loaded` and `Loopback port listening` about 10 seconds after creation. `ThrottleInterval=10` limits launch frequency without guaranteeing startup time.
+`token` creates the file under the user's home specified in the deployment settings and preserves any existing value. The gateway reads the token once at startup and exits with code 2 if the file is missing. Since launchd retries, check for `LaunchDaemon loaded`, `Gateway process running` and `Loopback port listening` about 10 seconds after creation. `ThrottleInterval=10` limits launch frequency without guaranteeing startup time.
 
 Deployment manages registration, so `install` and `uninstall` are unavailable. `rotate-token` sends SIGTERM to the user's process so launchd restarts it. Without a PID, it only replaces the file. After rotation, check `status` and complete [Post-install acceptance](#post-install-acceptance).
 
@@ -286,7 +288,7 @@ The check passes if the exit code is 0, there is no `FAIL`, and the following ou
 
 - `caller-privileged ACK` means every lane where the user has a seat explicitly marks them as privileged. `admin-group ACK (privileged)` indicates approved membership in wheel (GID 0) or admin (GID 80). Unapproved membership produces `FAIL`.
 - `request-socket/<lane> PASS` confirms the request socket type, owner, shared GID, mode 0660, and user membership. For lanes without a seat for this user, check for rejection after connection with `request-denied/<lane> PASS`. The rejection test reports `SKIP` if the lane has no session support and all its seats await verification. Check again after enabling them.
-- For a LaunchDaemon entrance, also check for `gateway-daemon PASS`.
+- `gateway-process PASS` confirms the configured port and a gateway PID before the HTTP checks. For a LaunchDaemon entrance, also check for `gateway-daemon PASS`.
 
 The check tests whether the entrance UID can list or traverse `secrets/`, read any input in `gateway-settings.json` under `bootstrap_paths` (including caller-specific and section inputs), read key settings, access per-lane scratch space, or write to the deployment area. `bindings-and-review` checks that the entrance cannot read `lane-bindings.json` or `review.json`. Only the bridge group can read key settings. The installed `review.json` is root-only. `lane-runtime.json` contains the key prefix and the relative path to `bootstrap`.
 
@@ -296,7 +298,7 @@ From another shell on the same Mac, authenticate to `/v1/models` as shown below.
 
 Verify that lanes reject requests from UIDs without seats, the entrance itself makes zero key retrievals and zero upstream requests, and no synthetic key appears in responses, events, or logs. On an isolated Mac, verify that after applying Seatbelt for the API, the system denies fork, exec, writes outside scratch and any explicitly granted worker state directory, and connections except to TCP 443, the key socket and `/private/var/run/mDNSResponder`. After timeout or interruption, verify that the system reclaims the worker, FDs, scratch space, and lease and can run the next job.
 
-Check the listener PID against launchd and confirm that only enabled chat seats you can use appear. The list is empty for operations-only access.
+Check that the gateway PID from launchd holds the listener (launchd may also appear) and confirm that only enabled chat seats you can use appear. The list is empty for operations-only access.
 
 ```sh
 PORTICO_PORT=18765  # Use your assigned port in this shell.
@@ -360,7 +362,7 @@ sudo /bin/sh /private/var/root/portico-redeploy.sh --python "$PYTHON_BIN" \
 
 Pass the approved framework launcher with `--python` and supply all five positional arguments. Before the commit, optionally add `--trusted /usr/local/src/portico` and `--bootstrap /var/root/portico-bootstrap` with your own directory paths. The paths shown are the defaults. Use absolute paths. Only root may own or write the interpreter, trusted copy, bootstrap directory and their ancestors. Avoid symlinks and parent traversal in these paths. Prepare the trusted parent first and reuse the same trusted location on every update.
 
-Set `ARCHIVE` to the absolute path of a regular tar file up to 128 MiB and `STAGE` to the absolute path of the reviewed bundle directory. A regular user may own both. Their ancestors may be symlinks. Keep both outside the trusted copy and deployment. The stage must not contain either directory. Keep the trusted copy separate from Python and bootstrap inputs too.
+Set `ARCHIVE` to the absolute path of a regular tar file up to 128 MiB and `STAGE` to the absolute path of the reviewed bundle directory. A regular user may own both. Their ancestors may be symlinks. The stage accepts directories and single-link regular files up to 512 MiB in total. Keep both outside the trusted copy and deployment. The stage must not contain either directory. Keep the trusted copy separate from Python and bootstrap inputs too.
 
 Read the reason after `!! stopped at:`. The old deployment keeps running through step 3. Failures in steps 1 and 2 remove the temporary workspace.
 
@@ -368,11 +370,11 @@ Read the reason after `!! stopped at:`. The old deployment keeps running through
 | --- | --- | --- |
 | Before 1/6 | Check paths and permissions. | Inspect the reported path, its ancestors and the trusted parent. |
 | 1/6 | Copy the tar into a private workspace and check the copy against `SOURCE_SHA256`. | Check file type, size, free space and the independently approved digest. Reject a mismatch. |
-| 2/6 | Check the global pax `comment` against `COMMIT`, inspect all entries, extract and record `COMMIT`. | Use an unprefixed tar from the approved commit. Allow only regular files and directories with relative paths, no `..` components and no special permission bits. |
-| 3/6 | Verify the bundle before reading its destination. Check the trusted copy, Python, key inputs and retained state. | Match the stage and approval to the commit. Check the Python path and hash and the reported input condition. Restore the installed version’s trusted copy if needed. If only `ROOT` is missing, write the current deployment’s absolute path into `ROOT` beside `COMMIT` as root. For `retained session identity conflict`, the reported ledger belongs to a lane name that is no longer configured but its UID is still in use, for example after renaming a lane. Confirm that nothing needs the old ledger, then move that directory out of the deployment as root and retry. |
-| 4/6 | Skip removal on first install. Otherwise compare the displayed commit with the installation record and check the dry run. Enter exactly `y` only if both match. | Declining leaves the deployment unchanged. If removal started, check for leftover resources and retained state before retrying. |
-| 5/6 | Switch trusted copies and install. | Check rollback, `review.json` and `old/` in the printed workspace. Follow [recovery](#recover-from-a-failed-replacement). |
-| 6/6 | Verify the installation before deleting the old copy. | Check the installed files, launchd jobs, plists and sockets and any remaining workspace. Preserve the old copy while investigating. |
+| 2/6 | Check the global pax `comment` against `COMMIT`, inspect all entries, extract and record `COMMIT`. Copy the stage into the private workspace. | Use an unprefixed tar from the approved commit. Allow only regular files and directories with relative paths, no `..` components and no special permission bits. |
+| 3/6 | Verify the private bundle and compare packaged sources with the commit. Check the worker bridge signature. Check the trusted copy, Python, key inputs and retained state. | Match the stage and approval to the commit. Check the Python path and hash and the reported input condition. Restore the installed version’s trusted copy if needed. If only `ROOT` is missing, write the current deployment’s absolute path into `ROOT` beside `COMMIT` as root. For `retained session identity conflict`, the reported ledger belongs to a lane name that is no longer configured but its UID is still in use, for example after renaming a lane. Confirm that nothing needs the old ledger, then move that directory out of the deployment as root and retry. |
+| 4/6 | Skip removal on first install. Otherwise compare the displayed commit with the installation record and check the dry run. Enter exactly `y` only if both match. | Declining leaves the deployment unchanged. If removal started, follow [Resume removal](../../docs/operations.md#resume-removal). |
+| 5/6 | Switch trusted copies and install from the private stage. | Check rollback, `review.json` and `old/` in the printed workspace. Follow [recovery](#recover-from-a-failed-replacement). |
+| 6/6 | Verify the installation before deleting the old copy, private stage and workspace. | Check the installed files, launchd jobs, plists and sockets and any remaining workspace. Preserve the old copy while investigating. |
 
 Success prints `redeployed <commit> (approval <approval value>)`.
 
@@ -436,11 +438,11 @@ Events can include lane, host, error code, exception class, source filename and 
 
 ### If the entrance is down
 
-The generated LaunchAgent starts on load with `RunAtLoad=true`. Under `KeepAlive`, `SuccessfulExit=false` restarts it after abnormal exits. If it exits repeatedly in a short period, `ThrottleInterval=10` (seconds) limits launch frequency. It does not restart automatically after a normal exit (code 0). GUI logout stops it. If the plist remains, it starts at the next GUI login.
+The generated LaunchAgent starts on load with `RunAtLoad=true`. Under `KeepAlive`, `SuccessfulExit=false` restarts it after abnormal exits. If it exits repeatedly in a short period, `ThrottleInterval=10` (seconds) limits launch frequency. A connection to the registered socket can also start the job after a normal exit. GUI logout stops it. If the plist remains, it starts at the next GUI login.
 
 In a terminal in the entrance user's GUI session, use the same `PYTHON_BIN`, `AGENT`, and `DEPLOYMENT_LABEL` as above. Set `PORTICO_PORT` to the port specified with `install --port` (default 18765).
 
-1. Run `"$PYTHON_BIN" -I -B "$AGENT" status` to check LaunchAgent registration and loopback TCP connectivity.
+1. Run `"$PYTHON_BIN" -I -B "$AGENT" status` to check LaunchAgent registration, the gateway process and loopback TCP connectivity.
 2. Run `lsof -nP -iTCP:"$PORTICO_PORT" -sTCP:LISTEN` to check the listener on `127.0.0.1` and its process.
 3. Check recent launches with `tail -n 50 "$HOME/Library/Logs/portico-gateway.log"`. This file captures stdout and stderr.
 
@@ -452,7 +454,7 @@ In a terminal in the entrance user's GUI session, use the same `PYTHON_BIN`, `AG
 
    If the entrance script exits with `OSError` or `ValueError` before reaching the broker, it returns exit code 2 without a fixed log line.
 
-4. Once Portico is listening, test `/v1/models` as described in [Post-install acceptance](#post-install-acceptance). Run the `curl` example from the [Linux entrance service section](../linux/README.md#keep-the-entrance-running-as-a-systemd-user-service) on the same port to pass headers through stdin. Verify that it returns enabled chat seats.
+4. Once the gateway process is running and listening, test `/v1/models` as described in [Post-install acceptance](#post-install-acceptance). Run the `curl` example from the [Linux entrance service section](../linux/README.md#keep-the-entrance-running-as-a-systemd-user-service) on the same port to pass headers through stdin. Verify that it returns enabled chat seats.
 
 The HTTP/1.1 entrance supports `Expect: 100-continue`. You can use the header that curl automatically adds to large requests without changing it. The entrance checks authentication and body length before prompting the client to send the body if accepted. See the [HTTP contract](../../docs/contract.md).
 

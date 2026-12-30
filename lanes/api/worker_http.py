@@ -103,7 +103,8 @@ def checked_result(result, secrets, proxy=None):
     calls = tuple(tool_call_texts(result.tool_calls))
     visible = json.dumps(asdict(result), ensure_ascii=False, allow_nan=False)
     texts = (result.reply, result.finish_reason or "", visible, *calls)
-    if (any(contains_credential(text, secret) for secret in secrets for text in texts)
+    if (any(contains_credential(text, secret) or contains_encoded_credential(text, secret)
+            for secret in secrets for text in texts)
             or (proxy is not None and any(proxy.reflected_in(text) for text in texts))):
         raise ProviderFailure(ErrorCode.UPSTREAM_FAILURE)
     return result

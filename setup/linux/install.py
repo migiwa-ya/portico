@@ -9,7 +9,7 @@ import stat
 
 import adapters
 from adapters.credentials import CredentialError, read_value
-from setup.common.admin import BootstrapError, bootstrap_input
+from setup.common.admin import BootstrapError, ProcessError, bootstrap_input
 from . import admin
 from .session_deployment import check_retained_root, prepare_directories, remove_release
 from lanes.hooks import activation_order as section_activation
@@ -92,6 +92,14 @@ def check_resolvers(settings, rules, paths=None):
                                "in resolvers and rebuild the stage.")
 
 
+def check_stage(settings, stage):
+    admin.run(admin.NFT, "--check", "-f", stage / "portico.nft")
+    plan = adapters.deployment(settings)
+    if plan.native:
+        plan.native.preflight(stage)
+    return plan
+
+
 def install(stage, approved, bootstrap_dir):
     admin.root_required()
     manifest, files = bundle(stage, approved)
@@ -123,10 +131,7 @@ def _install(stage, approved, bootstrap_dir, manifest, files, raw):
             raise ValueError("systemd unit name already registered")
     if table_present(settings):
         raise ValueError("nft table already exists")
-    admin.run(admin.NFT, "--check", "-f", stage / "portico.nft")
-    plan = adapters.deployment(settings)
-    if plan.native:
-        plan.native.preflight(stage)
+    plan = check_stage(settings, stage)
     bootstrap = bootstrap_files(settings, bootstrap_dir)
     created_users, created_groups = [], []
     created_dropin_dirs, written_systemd_files = [], []
@@ -281,7 +286,7 @@ def main():
         install(args.stage, args.sha256, args.bootstrap_dir)
     except ResolverMismatch as error:
         parser.exit(1, f"portico_install_failed {error}\n")
-    except BootstrapError as error:
+    except (BootstrapError, ProcessError) as error:
         parser.exit(1, f"{error}\n")
     except RuntimeError:
         parser.exit(1, "portico_install_failed rollback_incomplete (inspect owned resources)\n")

@@ -4,14 +4,43 @@ import os
 from pathlib import Path
 import plistlib
 import signal
+import socket
 import stat
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, call, patch
 
 from portico.broker import read_local_token
-from runtime.mac import gateway_agent
+from runtime.mac import gateway_agent, lane_gateway
 from setup.mac.tests.test_lane_deployment import PYTHON
+
+
+class ListenerTests(TestCase):
+    def listener(self, kind):
+        channel = self.enterContext(socket.socket(socket.AF_INET, kind))
+        try:
+            channel.bind(("127.0.0.1", 0))
+        except PermissionError:
+            # Restricted hosts can still check TCP options on the real descriptor.
+            channel = Mock(wraps=channel, family=channel.family, type=channel.type)
+            channel.getsockname.return_value = ("127.0.0.1", 18765)
+            return channel
+        if kind == socket.SOCK_STREAM:
+            channel.listen()
+        return channel
+
+    def test_launchd_listener_must_match_address_and_protocol(self):
+        server = self.listener(socket.SOCK_STREAM)
+        address = server.getsockname()
+        with patch("runtime.mac.lane_entry._listener", return_value=server) as activate:
+            self.assertIs(lane_gateway.gateway_listener(address), server)
+            activate.assert_called_once_with(b"Gateway")
+        for kind, host in ((socket.SOCK_STREAM, "127.0.0.2"), (socket.SOCK_DGRAM, "127.0.0.1")):
+            with self.subTest(kind=kind, host=host):
+                channel = self.listener(kind)
+                with patch("runtime.mac.lane_entry._listener", return_value=channel), self.assertRaises(OSError):
+                    lane_gateway.gateway_listener((host, channel.getsockname()[1]))
+                self.assertEqual(channel.fileno(), -1)
 
 
 class GatewayAgentTests(TestCase):
@@ -28,7 +57,7 @@ class GatewayAgentTests(TestCase):
         sockets = patch.object(gateway_agent.socket, "socket")
         self.bind = sockets.start().return_value.__enter__.return_value.bind
         self.addCleanup(sockets.stop)
-        self.control = Mock()
+        self.control = Mock(return_value=True)
         self.probe = Mock(return_value=True)
         self.agent = self.make_agent()
         self.target = f"gui/{os.geteuid()}/local.portico.fixture.gateway"
@@ -52,7 +81,8 @@ class GatewayAgentTests(TestCase):
             pid.return_value = 42
             self.agent.install(18765)
             pid.assert_called_with(self.target)
-            self.assertIn(call("bootout", self.target), self.control.call_args_list)
+            self.assertIn(call("kickstart", "-k", self.target), self.control.call_args_list)
+            self.assertNotIn(call("bootout", self.target), self.control.call_args_list)
         self.bind.assert_called_with(("127.0.0.1", 18765))
 
     def daemon_agent(self, token=None):
@@ -71,7 +101,8 @@ class GatewayAgentTests(TestCase):
         self.control.assert_not_called()
         self.assertFalse(self.home.exists())
 
-    def test_daemon_token_and_status(self):
+    @patch.object(gateway_agent, "service_pid", return_value=42)
+    def test_daemon_token_and_status(self, pid):
         agent = self.daemon_agent()
         agent.ensure_token()
         token = read_local_token(self.home / "private/token")
@@ -81,8 +112,8 @@ class GatewayAgentTests(TestCase):
         self.assertEqual(stat.S_IMODE(agent.token.parent.stat().st_mode), 0o700)
         self.control.assert_not_called()
         self.control.side_effect = [True, False]
-        self.assertEqual(agent.status(), (True, True))
-        self.assertEqual(agent.status(), (False, True))
+        self.assertEqual(agent.status(), (True, True, True))
+        self.assertEqual(agent.status(), (False, False, True))
         self.control.assert_called_with("print", "system/local.portico.fixture.gateway.guest")
         self.probe.assert_called_with(18767)
 
@@ -139,7 +170,10 @@ class GatewayAgentTests(TestCase):
             "ProgramArguments": [str(self.root / "portico-gateway")],
             "EnvironmentVariables": {
                 "PORTICO_PORT": "18888", "PORTICO_LOCAL_TOKEN_FILE": str(self.agent.token),
+                "PORTICO_GATEWAY_SOCKET": "1",
             },
+            "Sockets": {"Gateway": {"SockFamily": "IPv4", "SockType": "stream", "SockProtocol": "TCP",
+                                    "SockNodeName": "127.0.0.1", "SockServiceName": 18888}},
             "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 10,
             "StandardOutPath": str(self.home / "Library/Logs/portico-gateway.log"),
             "StandardErrorPath": str(self.home / "Library/Logs/portico-gateway.log"),
@@ -199,17 +233,23 @@ class GatewayAgentTests(TestCase):
         self.assertFalse(self.agent.token.exists())
         self.assertEqual(self.control.call_args_list, [call("print", self.target), call("print", self.domain)])
 
-    def test_status_checks_loaded_state_and_configured_port(self):
+    @patch.object(gateway_agent, "service_pid", return_value=42)
+    def test_status_checks_loaded_state_and_configured_port(self, pid):
         self.agent.install(18888)
         self.control.reset_mock()
-        self.assertEqual(self.agent.status(), (True, True))
+        self.assertEqual(self.agent.status(), (True, True, True))
         self.control.assert_called_once_with("print", self.target)
         self.probe.assert_called_once_with(18888)
+        self.assertTrue(self.agent.ready(18888))
+        self.assertFalse(self.agent.ready(18889))
+        pid.return_value = None
+        self.assertEqual(self.agent.status(), (True, False, True))
+        self.assertFalse(self.agent.ready(18888))
         self.control.reset_mock()
         self.control.side_effect = (False, True)
         self.probe.return_value = False
         self.agent.plist.unlink()
-        self.assertEqual(self.agent.status(), (False, False))
+        self.assertEqual(self.agent.status(), (False, False, False))
         self.assertEqual(self.control.call_args_list, [call("print", self.target), call("print", self.domain)])
         self.probe.assert_called_with(18765)
 

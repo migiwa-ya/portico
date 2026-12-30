@@ -145,7 +145,7 @@ class FakeSystem:
                 return os.stat_result(values)
             return info
 
-        for name, value in dict(UNITS=self.units, root_required=lambda: None,
+        for name, value in dict(UNITS=self.units, processes=lambda: (), root_required=lambda: None,
                                 preflight=lambda value: Path(value["root"]), run=self.run,
                                 protected=lambda *args, **kwargs: None,
                                 verify_runtime=lambda value: None, verify_units=lambda files: None,
