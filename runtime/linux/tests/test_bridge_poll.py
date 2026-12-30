@@ -6,6 +6,7 @@ from dataclasses import asdict, replace
 import json
 import socket
 from struct import pack
+from time import sleep
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
@@ -125,4 +126,29 @@ class BridgePollTests(TestCase):
         self.start(420, 420, 420)
         for client in clients:
             self.expect_key(client)
+        self.assertEqual(self.resolve.call_count, 2)
+
+    def test_request_sent_during_a_slow_read_is_served(self):
+        first = job()
+        other = replace(job(), lane_id="other")
+        for uid, assignment in ((420, first), (421, other)):
+            self.service.transition(uid, "control", b"G", assignment)
+        late = self.connect()
+        reader = self.connect()
+        for client in (late, reader):
+            client.settimeout(3)
+        reader.sendall(self.wire(first))
+        reader.shutdown(socket.SHUT_WR)
+
+        def resolve(row, expires):
+            if self.resolve.call_count == 1:
+                late.sendall(self.wire(other))
+                late.shutdown(socket.SHUT_WR)
+                sleep(1.1)
+            return KEY, None
+
+        self.resolve.side_effect = resolve
+        self.start(421, 420)
+        self.expect_key(reader)
+        self.expect_key(late)
         self.assertEqual(self.resolve.call_count, 2)

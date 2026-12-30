@@ -250,6 +250,26 @@ import Foundation
         try bridge.handleBatch(listeners: [quiet[0]], next: next, record: { _ in }) { _, _, _ in preconditionFailure() }
         for client in idle[2..<16] { try expect(client, Data()) }
 
+        // A slow read must not use up another peer's time to send its request.
+        var delayed = [Int32](repeating: -1, count: 2)
+        precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &delayed) == 0)
+        clients.append(delayed[1])
+        peers[delayed[0]] = uid
+        queue.append((delayed[0], .control))
+        let slowExpiry = Budget(milliseconds: 5_000).end
+        let slow = try request(71, otherAssignment, as: other, expires: slowExpiry)
+        let slowKey = try request(75, otherAssignment, as: other, expires: slowExpiry)
+        try bridge.handleBatch(next: next, record: { _ in }) { _, _, _ in
+            try! sendBytes(delayed[1], data: wire, budget: Budget(milliseconds: 500))
+            precondition(shutdown(delayed[1], SHUT_WR) == 0)
+            usleep(1_100_000)
+            return Secret(second)
+        }
+        try expect(slow, Data([1]))
+        try expect(slowKey, keyFrame(second))
+        try bridge.handleBatch(next: next, record: { _ in }) { _, _, _ in preconditionFailure() }
+        try expect(delayed[1], Data([1]))
+
         // A rejected value and an unavailable source have distinct wire results
         // only on the two lanes with a zero-frame policy.
         for (id, assignment, empty) in [(streamUID, json(["lane_id": streamLane, "seat": streamLane,
