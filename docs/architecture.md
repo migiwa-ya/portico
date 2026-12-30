@@ -42,6 +42,8 @@ The [relay entry point](../runtime/linux/egress_proxy_entry.py) uses the hook na
 
 The entrance sends the assignment and normalized input to the lane’s Unix socket. The daemon checks the effective UID in the Unix socket’s audit token, registers the assignment with the bridge, and starts one child worker under the same dedicated UID. On timeout or disconnect, it closes worker IPC. It releases the UID slot after the child has exited, the lease has been revoked, and the FDs and scratch space have been reclaimed.
 
+When changing lease registration, claims, revocation, expiry, or capacity on either OS, update the [shared lease specification](../tests/test_lease_contract.py). Its tests compare both bridges with the specification after every step of each five-operation sequence.
+
 [`runtime/common/`](../runtime/common/) manages UID slots, cleans up processes, process groups, scratch space, and leases, and monitors incoming connections, deadlines, and disconnects. The shared daemon and connection code take an injected function to obtain the peer UID.
 Mac supplies the audit token check from [`runtime/mac/lane_daemon.py`](../runtime/mac/lane_daemon.py).
 Mac’s `lane_owners` also supplies the allowed peer UIDs for HTTP and CLI connections.
