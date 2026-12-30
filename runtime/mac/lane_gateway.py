@@ -28,10 +28,10 @@ def gateway_listener(address):
     try:
         channel.set_inheritable(False)
         if (channel.family != socket.AF_INET or channel.type != socket.SOCK_STREAM
-                or channel.getsockname() != address
-                or not channel.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)):
+                or channel.getsockname() != address):
             raise OSError("invalid gateway listener")
-        # Darwin lacks SO_PROTOCOL. Require a TCP-specific socket option.
+        # Darwin cannot report SO_PROTOCOL or SO_ACCEPTCONN. Require a TCP-specific option.
+        # accept fails if the socket is not listening.
         channel.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
         return channel
     except BaseException:

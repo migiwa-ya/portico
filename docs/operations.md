@@ -101,7 +101,7 @@ Before removing the current deployment, Mac checks the staged worker bridge sign
 
 ### Resume removal
 
-After stopping jobs, removal closes each dedicated UID’s launchd user domain on Mac. On both platforms, it then sends TERM and then KILL as needed to processes running under the deployment’s dedicated UIDs. If any remain after five seconds, removal stops before deleting accounts and files. Investigate the reported UID and retry. Installation never signals existing processes.
+After stopping jobs, removal closes each dedicated UID’s launchd user domain on Mac. On both platforms, it then sends TERM and then KILL as needed to processes running under the deployment’s dedicated UIDs. If any remain after five seconds, removal stops before deleting accounts and files. Investigate the reported UID and retry. On Mac, installation closes leftover launchd user domains for the unassigned dedicated UIDs. It never signals processes.
 
 On Mac, removal clears user immutable and append-only flags on release files and directories without following symbolic links. Retained state stays in place. During removal, the protected `review.json` becomes `.removing.json` and then `.cleanup.json`. Leave these files in place. After correcting an error, rerun the same uninstall command with the original approval or repeat automated replacement. Use the trusted copy for the version being removed.
 

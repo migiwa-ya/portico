@@ -331,7 +331,7 @@ finally:
                 install, JOBS=stage, root_required=lambda: None, protected=lambda path: None,
                 verify=lambda *args, **kwargs: None, validate_destination=lambda settings: root,
                 bundle=lambda *args: (manifest, files), bootstrap_files=lambda *args: {},
-                create_account=lambda *args: None, installed=lambda *args: None,
+                create_account=lambda *args: None, installed=lambda *args: None, stop_processes=lambda _: None,
             ), patch.object(install, "check_accounts_available") as check, \
                     patch.object(install.os, "chown"), patch.object(install.os, "fchown"), \
                     patch.object(admin, "run") as dscl, patch.object(install, "run") as run:

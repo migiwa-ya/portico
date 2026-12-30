@@ -118,6 +118,7 @@ class RemovalTests(TestCase):
         with (patch.object(admin, "check_available"), patch.object(admin.pwd, "getpwall", return_value=[]),
               patch.object(admin, "caller_users"), patch.object(admin, "processes", processes),
               patch.object(admin, "run", return_value="42 65001 65001 65001"),
+              patch("setup.common.admin.time.monotonic", side_effect=[0, 0, 5]), patch("setup.common.admin.time.sleep"),
               self.assertRaisesRegex(ValueError, "65001")):
             admin.check_accounts_available(self.settings)
 

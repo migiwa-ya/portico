@@ -187,7 +187,7 @@ class _Request:
                     raise ValueError("invalid bridge frame")
 
 
-def _expiry_ns(expires):
+def expiry_ns(expires):
     if type(expires) not in (int, float) or not 0 <= expires < 2**64 / 1_000_000_000:
         raise ValueError("invalid bridge expiry")
     return int(expires * 1_000_000_000)
@@ -197,7 +197,7 @@ def _assignment(frame):
     values = read_json(frame[9:])
     if not isinstance(values, dict):
         raise ValueError("invalid bridge assignment")
-    if unpack("!Q", frame[1:9])[0] != _expiry_ns(values.get("expires_at")):
+    if unpack("!Q", frame[1:9])[0] != expiry_ns(values.get("expires_at")):
         raise ValueError("inconsistent bridge expiry")
     return WorkerAssignment(**values)
 
@@ -206,7 +206,7 @@ def send_request(channel, operation, assignment, seconds):
     if operation not in {b"G", b"R", b"K"} or seconds <= 0:
         raise ValueError("invalid bridge request")
     record = assignment_bytes(assignment)
-    frame = operation + pack("!Q", _expiry_ns(assignment.expires_at)) + record
+    frame = operation + pack("!Q", expiry_ns(assignment.expires_at)) + record
     channel.settimeout(seconds)
     channel.sendall(pack("!I", len(frame)) + frame)
     channel.shutdown(socket.SHUT_WR)

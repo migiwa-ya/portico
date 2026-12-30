@@ -15,6 +15,34 @@ from runtime.mac import gateway_agent, lane_gateway
 from setup.mac.tests.test_lane_deployment import PYTHON
 
 
+class ListenerTests(TestCase):
+    def listener(self, kind):
+        channel = self.enterContext(socket.socket(socket.AF_INET, kind))
+        try:
+            channel.bind(("127.0.0.1", 0))
+        except PermissionError:
+            # Restricted hosts can still check TCP options on the real descriptor.
+            channel = Mock(wraps=channel, family=channel.family, type=channel.type)
+            channel.getsockname.return_value = ("127.0.0.1", 18765)
+            return channel
+        if kind == socket.SOCK_STREAM:
+            channel.listen()
+        return channel
+
+    def test_launchd_listener_must_match_address_and_protocol(self):
+        server = self.listener(socket.SOCK_STREAM)
+        address = server.getsockname()
+        with patch("runtime.mac.lane_entry._listener", return_value=server) as activate:
+            self.assertIs(lane_gateway.gateway_listener(address), server)
+            activate.assert_called_once_with(b"Gateway")
+        for kind, host in ((socket.SOCK_STREAM, "127.0.0.2"), (socket.SOCK_DGRAM, "127.0.0.1")):
+            with self.subTest(kind=kind, host=host):
+                channel = self.listener(kind)
+                with patch("runtime.mac.lane_entry._listener", return_value=channel), self.assertRaises(OSError):
+                    lane_gateway.gateway_listener((host, channel.getsockname()[1]))
+                self.assertEqual(channel.fileno(), -1)
+
+
 class GatewayAgentTests(TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
@@ -37,30 +65,6 @@ class GatewayAgentTests(TestCase):
 
     def make_agent(self):
         return gateway_agent.GatewayAgent(self.root, home=self.home, control=self.control, probe=self.probe)
-
-    def test_launchd_requires_configured_listening_tcp_socket(self):
-        address = ("127.0.0.1", 18888)
-        for family, kind, bound, listening, tcp in (
-                (socket.AF_UNIX, socket.SOCK_STREAM, address, 1, True),
-                (socket.AF_INET, socket.SOCK_DGRAM, address, 1, True),
-                (socket.AF_INET, socket.SOCK_STREAM, ("0.0.0.0", 18888), 1, True),
-                (socket.AF_INET, socket.SOCK_STREAM, ("127.0.0.1", 18887), 1, True),
-                (socket.AF_INET, socket.SOCK_STREAM, address, 0, True),
-                (socket.AF_INET, socket.SOCK_STREAM, address, 1, False),
-                (socket.AF_INET, socket.SOCK_STREAM, address, 1, True)):
-            channel = Mock(family=family, type=kind)
-            channel.getsockname.return_value = bound
-            channel.getsockopt.side_effect = [listening, 0 if tcp else OSError()]
-            with patch("runtime.mac.lane_entry._listener", return_value=channel) as activate:
-                if family == socket.AF_INET and kind == socket.SOCK_STREAM and bound == address and listening and tcp:
-                    self.assertIs(lane_gateway.gateway_listener(address), channel)
-                    activate.assert_called_once_with(b"Gateway")
-                    channel.getsockopt.assert_called_with(socket.IPPROTO_TCP, socket.TCP_NODELAY)
-                    channel.set_inheritable.assert_called_once_with(False)
-                else:
-                    with self.assertRaises(OSError):
-                        lane_gateway.gateway_listener(address)
-                    channel.close.assert_called_once()
 
     def test_busy_port_requires_running_own_agent_on_same_port(self):
         self.agent.install(18765)

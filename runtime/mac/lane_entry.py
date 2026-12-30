@@ -73,7 +73,7 @@ def _listener(name=b"Requests"):
 
 def _serve(base, lane, config, snapshot):
     from portico.contracts import Deadline, ErrorCode, ProviderFailure
-    from lanes.hooks import notifications
+    from lanes.hooks import notifications, request_hooks
     from runtime.mac.diagnostics import Component, record
     from runtime.mac.lane_daemon import LaneDaemon
     from runtime.mac.worker_process import WorkerProcess
@@ -119,8 +119,9 @@ def _serve(base, lane, config, snapshot):
             record(Component.DAEMON, reason, lane=lane)
             raise ValueError("invalid lane assignment")
 
+    state = base / "state/sessions" / lane if request_hooks(lane).worker_state else None
     process = WorkerProcess(base / "jobs" / lane, spawn,
-                            lambda assignment: _control(control, b"R", assignment))
+                            lambda assignment: _control(control, b"R", assignment), worker_state=state)
     daemon = LaneDaemon(lane, config["uid"], config["callers"], launch=process.launch,
                         validate=validate, maximum_seconds=config["maximum_seconds"], snapshot=snapshot,
                         base=base, runtime=config, **notifications(lane, "mac"))

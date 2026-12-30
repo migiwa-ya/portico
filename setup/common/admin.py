@@ -63,7 +63,7 @@ def dedicated_uids(settings, accounts):
     return dedicated
 
 
-def check_processes(settings, accounts, processes, *, terminate=False):
+def check_processes(settings, accounts, processes, *, terminate=False, wait=False):
     dedicated = dedicated_uids(settings, accounts)
     start = time.monotonic()
     sent = set()
@@ -79,8 +79,11 @@ def check_processes(settings, accounts, processes, *, terminate=False):
         if not remaining:
             return
         elapsed = time.monotonic() - start
-        if not terminate or elapsed >= 5:
+        if not (terminate or wait) or elapsed >= 5:
             raise ProcessError(f"dedicated process still running for UID {min(remaining.values())}")
+        if not terminate:
+            time.sleep(0.05)
+            continue
         if any(user.pw_uid in dedicated and user.pw_name != dedicated[user.pw_uid] for user in pwd.getpwall()):
             raise ProcessError("dedicated account mismatch")
         signal = "-TERM" if elapsed < 2 else "-KILL"

@@ -82,6 +82,12 @@ class ProcessTests(TestCase):
             admin.check_processes(self.settings, self.accounts, lambda: [(10, {65001})])
         self.kill.assert_not_called()
 
+    def test_wait_never_signals(self):
+        scan = Mock(side_effect=[[(10, {65001})], []])
+        admin.check_processes(self.settings, self.accounts, scan, wait=True)
+        self.assertEqual(scan.call_count, 2)
+        self.kill.assert_not_called()
+
     def test_protected_or_ambiguous_identity_never_signalled(self):
         for uid in (0, 503, 504, True, -1, 2**32):
             with self.subTest(uid=uid), self.assertRaises(ValueError):

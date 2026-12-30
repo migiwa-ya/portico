@@ -182,10 +182,14 @@ def processes():
         yield pid, {real, effective, saved}
 
 
-def stop_processes(settings):
+def close_domains(settings):
     # launchd restarts per-user helpers such as distnoted until their domain is gone.
     for uid in dedicated_uids(settings, accounts(settings)):
         subprocess.run([LAUNCHCTL, "bootout", f"user/{uid}"], stderr=subprocess.DEVNULL, timeout=30)
+
+
+def stop_processes(settings):
+    close_domains(settings)
     check_processes(settings, accounts(settings), processes, terminate=True)
 
 
@@ -205,7 +209,9 @@ def check_accounts_available(settings):
         if gid in primary_gids:
             raise ValueError("connection group GID already in use")
     users = caller_users(settings)
-    check_processes(settings, accounts(settings), processes)
+    # Helpers can outlive an account removed by an earlier release. No account owns these UIDs now.
+    close_domains(settings)
+    check_processes(settings, accounts(settings), processes, wait=True)
     return users
 
 
